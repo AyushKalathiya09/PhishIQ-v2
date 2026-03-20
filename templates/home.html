@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PhishIQ – Phishing Protection</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg:      #0c0c0c;
+            --surface: #161616;
+            --border:  rgba(255,255,255,0.07);
+            --red:     #e63030;
+            --white:   #f0f0f0;
+            --text:    #e0e0e0;
+            --muted:   #555555;
+            --card:    rgba(20,20,20,0.82);
+        }
+        [data-theme="light"] {
+            --bg:      #efefef;
+            --surface: #ffffff;
+            --border:  rgba(0,0,0,0.11);
+            --red:     #cc1f1f;
+            --white:   #111111;
+            --text:    #1a1a1a;
+            --muted:   #888888;
+            --card:    rgba(255,255,255,0.88);
+        }
+
+        /* light mode — visible dark grid lines */
+        [data-theme="light"] .bg-grid {
+            background-image:
+                linear-gradient(rgba(0,0,0,0.07) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0,0,0,0.07) 1px, transparent 1px);
+            background-size: 60px 60px;
+        }
+        /* light mode — subtle red tint vignette */
+        [data-theme="light"] .bg-vignette {
+            background: radial-gradient(ellipse at 50% 40%, rgba(204,31,31,0.06) 0%, #efefef 70%);
+        }
+        /* light mode — softer scanlines */
+        [data-theme="light"] .bg-scanlines {
+            background: repeating-linear-gradient(
+                0deg, transparent, transparent 3px,
+                rgba(0,0,0,0.02) 3px, rgba(0,0,0,0.02) 4px
+            );
+        }
+        /* light mode — stronger red blobs */
+        [data-theme="light"] .blob1 { background: rgba(204,31,31,0.12); }
+        [data-theme="light"] .blob2 { background: rgba(204,31,31,0.09); }
+        [data-theme="light"] .blob3 { background: rgba(204,31,31,0.06); }
+        /* light mode — header */
+        [data-theme="light"] header { background: rgba(239,239,239,0.90); }
+        /* light mode — cards shadow + border */
+        [data-theme="light"] .card,
+        [data-theme="light"] .step  { box-shadow: 0 2px 16px rgba(0,0,0,0.08); border-color: rgba(0,0,0,0.10); }
+        [data-theme="light"] .stats-row { box-shadow: 0 2px 16px rgba(0,0,0,0.08); border-color: rgba(0,0,0,0.12); }
+
+        /* light mode grid — dark lines visible */
+        [data-theme="light"] .bg-grid {
+            background-image:
+                linear-gradient(rgba(0,0,0,0.06) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0,0,0,0.06) 1px, transparent 1px);
+            background-size: 60px 60px;
+        }
+        /* light mode vignette — subtle red center tint */
+        [data-theme="light"] .bg-vignette {
+            background: radial-gradient(ellipse at 50% 40%, rgba(204,31,31,0.05) 0%, #efefef 72%);
+        }
+        /* light mode scanlines */
+        [data-theme="light"] .bg-scanlines {
+            background: repeating-linear-gradient(
+                0deg, transparent, transparent 3px,
+                rgba(0,0,0,0.022) 3px, rgba(0,0,0,0.022) 4px
+            );
+        }
+        /* light mode blobs — stronger */
+        [data-theme="light"] .blob1 { background: rgba(204,31,31,0.11); }
+        [data-theme="light"] .blob2 { background: rgba(204,31,31,0.08); }
+        [data-theme="light"] .blob3 { background: rgba(204,31,31,0.05); }
+        /* light mode header */
+        [data-theme="light"] header  { background: rgba(239,239,239,0.88); }
+        /* light mode cards — shadow + border */
+        [data-theme="light"] .stat-box,
+        [data-theme="light"] .card,
+        [data-theme="light"] .step   { border-color: rgba(0,0,0,0.1); box-shadow: 0 2px 14px rgba(0,0,0,0.07); }
+        /* light mode stats row */
+        [data-theme="light"] .stats-row { border-color: rgba(0,0,0,0.12); box-shadow: 0 2px 14px rgba(0,0,0,0.07); }
+
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+        html { scroll-behavior: smooth; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ── BACKGROUND LAYERS ── */
+        .bg-grid {
+            position: fixed; inset: 0; z-index: 0; pointer-events: none;
+            background-image:
+                linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+            background-size: 60px 60px;
+        }
+        .bg-vignette {
+            position: fixed; inset: 0; z-index: 0; pointer-events: none;
+            background: radial-gradient(ellipse at 50% 50%, transparent 30%, var(--bg) 85%);
+        }
+        .bg-scanlines {
+            position: fixed; inset: 0; z-index: 0; pointer-events: none;
+            background: repeating-linear-gradient(
+                0deg, transparent, transparent 3px,
+                rgba(0,0,0,0.04) 3px, rgba(0,0,0,0.04) 4px
+            );
+        }
+        #bg-canvas {
+            position: fixed; inset: 0; z-index: 0; pointer-events: none;
+        }
+        .blob {
+            position: fixed; border-radius: 50%;
+            filter: blur(150px); pointer-events: none; z-index: 0;
+        }
+        .blob1 {
+            width: 600px; height: 600px;
+            background: rgba(230,48,48,0.08);
+            top: -200px; left: -150px;
+            animation: blobmove 20s ease-in-out infinite alternate;
+        }
+        .blob2 {
+            width: 500px; height: 500px;
+            background: rgba(230,48,48,0.06);
+            bottom: -180px; right: -120px;
+            animation: blobmove 24s ease-in-out infinite alternate-reverse;
+        }
+        .blob3 {
+            width: 300px; height: 300px;
+            background: rgba(200,200,200,0.03);
+            top: 50%; left: 50%;
+            animation: blobmove 16s ease-in-out infinite alternate;
+        }
+        @keyframes blobmove {
+            from { transform: translate(0,0); }
+            to   { transform: translate(32px,24px); }
+        }
+
+        /* ── HEADER ── */
+        header {
+            position: sticky; top: 0; z-index: 200;
+            padding: 0.85rem 0;
+            background: rgba(12,12,12,0.82);
+            backdrop-filter: blur(18px);
+            border-bottom: 1px solid var(--border);
+        }
+        .nav-wrap {
+            padding: 0 3rem;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .logo {
+            font-size: 1.55rem; font-weight: 700;
+            text-decoration: none; color: var(--white); letter-spacing: -0.5px;
+        }
+        .logo span { color: var(--red); }
+        .nav-links { display: flex; align-items: center; gap: 2rem; }
+        .nav-links a {
+            text-decoration: none; color: var(--muted);
+            font-size: 0.88rem; font-weight: 500; transition: color 0.2s;
+        }
+        .nav-links a:hover { color: var(--white); }
+        .theme-toggle {
+            background: none; border: 1px solid var(--border);
+            border-radius: 6px; font-size: 1rem; cursor: pointer;
+            color: var(--muted); padding: 0.28rem 0.5rem; transition: border-color 0.2s;
+        }
+        .theme-toggle:hover { border-color: var(--red); }
+
+        /* ── HERO ── */
+        .hero {
+            position: relative; z-index: 1;
+            min-height: calc(100vh - 58px);
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            text-align: center;
+            padding: 5rem 3rem 4rem;
+        }
+        .hero h1 {
+            font-size: clamp(2.8rem, 5.5vw, 5rem);
+            font-weight: 700; line-height: 1.06;
+            letter-spacing: -2px; margin-bottom: 1.3rem;
+            color: var(--white);
+            animation: rise 0.8s ease both;
+        }
+        .hero h1 span { color: var(--red); }
+        .hero-sub {
+            font-size: 1.02rem; color: var(--muted);
+            max-width: 520px; line-height: 1.75;
+            margin-bottom: 1.8rem;
+            animation: rise 0.8s 0.1s ease both;
+        }
+        .time-line {
+            font-size: 0.82rem; color: var(--muted);
+            margin-bottom: 2.5rem;
+            animation: rise 0.8s 0.15s ease both;
+        }
+        .time-line strong { color: var(--white); }
+
+        /* ── STATS — ONE LINE ── */
+        .stats-row {
+            display: flex; align-items: center; gap: 0;
+            margin-bottom: 2.5rem;
+            animation: rise 0.8s 0.2s ease both;
+            border: 1px solid var(--border);
+            border-radius: 12px; overflow: hidden;
+            background: var(--card);
+        }
+        .stat-box {
+            padding: 1.1rem 2.8rem; text-align: center;
+            border-right: 1px solid var(--border);
+            transition: background 0.2s; cursor: default;
+        }
+        .stat-box:last-child { border-right: none; }
+        .stat-box:hover { background: rgba(255,255,255,0.03); }
+        .stat-box .num {
+            font-size: 1.85rem; font-weight: 700;
+            color: var(--white); line-height: 1; margin-bottom: 0.22rem;
+        }
+        .stat-box.danger .num { color: var(--red); }
+        .stat-box .lbl {
+            font-size: 0.68rem; color: var(--muted);
+            text-transform: uppercase; letter-spacing: 0.9px; white-space: nowrap;
+        }
+
+        /* ── BUTTONS ── */
+        .btn-row {
+            display: flex; gap: 0.9rem; flex-wrap: wrap;
+            justify-content: center;
+            animation: rise 0.8s 0.28s ease both;
+        }
+        .btn-main {
+            padding: 0.78rem 2rem; background: var(--red); color: #fff;
+            font-weight: 600; font-size: 0.9rem; border-radius: 8px;
+            text-decoration: none; border: none; cursor: pointer;
+            font-family: 'Inter', sans-serif; transition: opacity 0.2s, transform 0.2s;
+        }
+        .btn-main:hover { opacity: 0.88; transform: translateY(-2px); }
+        .btn-sec {
+            padding: 0.78rem 2rem; background: transparent; color: var(--text);
+            font-weight: 500; font-size: 0.9rem; border-radius: 8px;
+            text-decoration: none; border: 1px solid var(--border);
+            transition: border-color 0.2s, color 0.2s;
+        }
+        .btn-sec:hover { border-color: var(--white); color: var(--white); }
+
+        /* ── DIVIDER ── */
+        hr.div-line {
+            position: relative; z-index: 1;
+            border: none; border-top: 1px solid var(--border);
+        }
+
+        /* ── SECTIONS ── */
+        .section {
+            position: relative; z-index: 1;
+            padding: 5rem 4rem;
+        }
+        .section h2 {
+            font-size: 1.85rem; font-weight: 700;
+            letter-spacing: -0.8px; margin-bottom: 0.5rem;
+            text-align: center; color: var(--white);
+        }
+        .section-sub {
+            text-align: center; color: var(--muted);
+            font-size: 0.9rem; max-width: 480px;
+            margin: 0 auto 3rem; line-height: 1.65;
+        }
+
+        /* ── FEATURE CARDS — 3x2 ── */
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+        }
+        .card {
+            background: var(--card); border: 1px solid var(--border);
+            border-radius: 12px; padding: 1.6rem 1.4rem;
+            transition: border-color 0.25s, transform 0.25s;
+        }
+        .card:hover { border-color: var(--red); transform: translateY(-5px); }
+        .card-icon { font-size: 1.6rem; margin-bottom: 0.85rem; display: block; }
+        .card h3 { font-size: 0.92rem; font-weight: 600; margin-bottom: 0.4rem; color: var(--white); }
+        .card p  { font-size: 0.8rem; color: var(--muted); line-height: 1.6; }
+
+        /* ── HOW IT WORKS ── */
+        .steps-wrap {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+        }
+        .step {
+            background: var(--card); border: 1px solid var(--border);
+            border-radius: 12px; padding: 1.8rem 1.5rem; text-align: center;
+            transition: border-color 0.25s, transform 0.25s;
+        }
+        .step:hover { border-color: var(--red); transform: translateY(-4px); }
+        .step-num {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 38px; height: 38px; border-radius: 50%;
+            border: 1.5px solid var(--red); color: var(--red);
+            font-weight: 700; font-size: 0.95rem; margin: 0 auto 1rem;
+        }
+        .step h3 { font-size: 0.93rem; font-weight: 600; margin-bottom: 0.4rem; color: var(--white); }
+        .step p  { font-size: 0.82rem; color: var(--muted); line-height: 1.6; }
+
+        /* ── FOOTER ── */
+        footer {
+            position: relative; z-index: 1;
+            text-align: center; padding: 1.4rem 1rem;
+            border-top: 1px solid var(--border);
+            color: var(--muted); font-size: 0.78rem;
+        }
+        footer a { color: var(--white); text-decoration: none; }
+        footer a:hover { color: var(--red); }
+
+        /* ── ANIMATIONS ── */
+        @keyframes rise {
+            from { opacity: 0; transform: translateY(20px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        .reveal {
+            opacity: 0; transform: translateY(20px);
+            transition: opacity 0.55s ease, transform 0.55s ease;
+        }
+        .reveal.in { opacity: 1; transform: translateY(0); }
+
+        /* ── RESPONSIVE ── */
+        @media (max-width: 900px) {
+            .cards-grid, .steps-wrap { grid-template-columns: 1fr; }
+            .nav-wrap { padding: 0 1.5rem; }
+            .hero, .section { padding: 4rem 1.5rem; }
+            .nav-links a:not([id]) { display: none; }
+            .stats-row { flex-wrap: wrap; }
+            .stat-box { border-right: none; border-bottom: 1px solid var(--border); padding: 1rem 2rem; }
+            .stat-box:last-child { border-bottom: none; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- BG LAYERS -->
+<div class="bg-grid"></div>
+<div class="bg-vignette"></div>
+<div class="bg-scanlines"></div>
+<canvas id="bg-canvas"></canvas>
+<div class="blob blob1"></div>
+<div class="blob blob2"></div>
+<div class="blob blob3"></div>
+
+<!-- HEADER -->
+<header>
+    <div class="nav-wrap">
+        <a href="#" class="logo">Phish<span>IQ</span></a>
+        <div class="nav-links">
+            <a href="/login">Login</a>
+            <a href="/report">Report</a>
+            <a href="{{ url_for('database') }}">Database</a>
+            <button class="theme-toggle" id="themeBtn">☀️</button>
+        </div>
+    </div>
+</header>
+
+<!-- HERO -->
+<section class="hero">
+    <h1>Catch the <span>Phish</span><br>Before It Catches You!</h1>
+    <p class="hero-sub">
+        Real-time URL scanning, intelligent threat detection,
+        and privacy-first security — stay safe in seconds.
+    </p>
+    <p class="time-line">Current time: <strong id="currentTime"></strong></p>
+
+    <div class="stats-row">
+        <div class="stat-box">
+            <div class="num">{{ total_urls }}</div>
+            <div class="lbl">URLs Analyzed</div>
+        </div>
+        <div class="stat-box danger">
+            <div class="num">{{ blocked_urls }}</div>
+            <div class="lbl">Threats Blocked</div>
+        </div>
+        <div class="stat-box">
+            <div class="num">{{ safe_urls }}</div>
+            <div class="lbl">Safe URLs</div>
+        </div>
+    </div>
+
+    <div class="btn-row">
+        <a href="/report" class="btn-main">&#128737; Scan a URL</a>
+        <a href="{{ url_for('database') }}" class="btn-sec">View Database &rarr;</a>
+    </div>
+</section>
+
+<hr class="div-line">
+
+<!-- FEATURES -->
+<div class="section">
+    <h2>Why PhishIQ?</h2>
+    <p class="section-sub">Fast. Accurate. Private. Built for real-world protection against evolving phishing attacks.</p>
+
+    <div class="cards-grid">
+        <div class="card reveal">
+            <span class="card-icon">&#9889;</span>
+            <h3>Real-time Analysis</h3>
+            <p>Detects malicious patterns and suspicious domains instantly.</p>
+        </div>
+        <div class="card reveal">
+            <span class="card-icon">&#127919;</span>
+            <h3>Clear Risk Scoring</h3>
+            <p>Simple Low / Medium / High classification with plain explanations.</p>
+        </div>
+        <div class="card reveal">
+            <span class="card-icon">&#128274;</span>
+            <h3>Zero-Log Privacy</h3>
+            <p>No tracking. No storage. Your scans remain completely private.</p>
+        </div>
+        <div class="card reveal">
+            <span class="card-icon">&#128452;</span>
+            <h3>Threat Database</h3>
+            <p>Community-driven database of phishing URLs, updated in real-time.</p>
+        </div>
+        <div class="card reveal">
+            <span class="card-icon">&#128202;</span>
+            <h3>Detailed Reports</h3>
+            <p>Full breakdown — typosquatting, suspicious TLDs, lookalike domains.</p>
+        </div>
+        <div class="card reveal">
+            <span class="card-icon">&#128640;</span>
+            <h3>Free &amp; Open</h3>
+            <p>No subscriptions. Built by a student, for everyone's security.</p>
+        </div>
+    </div>
+</div>
+
+<hr class="div-line">
+
+<!-- HOW IT WORKS -->
+<div class="section">
+    <h2>How It Works</h2>
+    <p class="section-sub">Three simple steps to stay safe before you ever click a link.</p>
+
+    <div class="steps-wrap">
+        <div class="step reveal">
+            <div class="step-num">1</div>
+            <h3>Paste the URL</h3>
+            <p>Copy any suspicious link from email, SMS, or social media and go to the scanner.</p>
+        </div>
+        <div class="step reveal">
+            <div class="step-num">2</div>
+            <h3>We Analyse It</h3>
+            <p>Checked against threat databases and pattern detection — results in under a second.</p>
+        </div>
+        <div class="step reveal">
+            <div class="step-num">3</div>
+            <h3>Get Your Result</h3>
+            <p>Clear Safe / Medium / High risk verdict with a full breakdown of every flag.</p>
+        </div>
+    </div>
+</div>
+
+<!-- FOOTER -->
+<footer>
+    &copy; <span id="yr"></span> PhishIQ. All rights reserved.
+    &nbsp;&middot;&nbsp; <a href="{{ url_for('contact') }}">Contact</a>
+    &nbsp;&middot;&nbsp; <a href="/report">Report a URL</a>
+</footer>
+
+<script>
+    /* clock */
+    function tick() {
+        const n = new Date();
+        document.getElementById('currentTime').textContent =
+            n.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+        document.getElementById('yr').textContent = n.getFullYear();
+    }
+    tick();
+    setInterval(tick, 1000);
+
+    /* theme */
+    const tbtn = document.getElementById('themeBtn');
+    const sv = localStorage.getItem('phishiq-theme') || 'dark';
+    document.documentElement.setAttribute('data-theme', sv);
+    tbtn.textContent = sv === 'dark' ? '☀️' : '🌙';
+    tbtn.addEventListener('click', () => {
+        const c = document.documentElement.getAttribute('data-theme');
+        const nx = c === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', nx);
+        localStorage.setItem('phishiq-theme', nx);
+        tbtn.textContent = nx === 'dark' ? '☀️' : '🌙';
+    });
+
+    /* scroll reveal */
+    const obs = new IntersectionObserver(entries => {
+        entries.forEach((e, i) => {
+            if (e.isIntersecting)
+                setTimeout(() => e.target.classList.add('in'), i * 70);
+        });
+    }, { threshold: 0.1 });
+    document.querySelectorAll('.reveal').forEach(el => obs.observe(el));
+
+    /* particle background */
+    const cv  = document.getElementById('bg-canvas');
+    const ctx = cv.getContext('2d');
+    let W, H;
+
+    function resize() { W = cv.width = innerWidth; H = cv.height = innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    const pts = [];
+    for (let i = 0; i < 100; i++) {
+        pts.push({
+            x:   Math.random() * 2400,
+            y:   Math.random() * 1400,
+            vx:  (Math.random() - 0.5) * 0.28,
+            vy:  (Math.random() - 0.5) * 0.28,
+            r:   Math.random() * 1.6 + 0.5,
+            red: Math.random() < 0.2
+        });
+    }
+
+    const rings = [];
+    for (let i = 0; i < 6; i++) {
+        rings.push({
+            x: Math.random() * 1800 + 200,
+            y: Math.random() * 1000 + 100,
+            r: Math.random() * 80 + 40,
+            maxR: Math.random() * 180 + 80,
+            spd: Math.random() * 0.3 + 0.15
+        });
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, W, H);
+
+        /* expanding rings */
+        rings.forEach(ring => {
+            ring.r += ring.spd;
+            const alpha = (1 - ring.r / ring.maxR) * 0.06;
+            if (ring.r >= ring.maxR) {
+                ring.r = Math.random() * 80 + 40;
+                ring.x = Math.random() * W;
+                ring.y = Math.random() * H;
+                ring.maxR = Math.random() * 180 + 80;
+            }
+            ctx.beginPath();
+            ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(230,48,48,${alpha})`;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        });
+
+        /* dots */
+        pts.forEach(p => {
+            p.x += p.vx; p.y += p.vy;
+            if (p.x < 0) p.x = W; if (p.x > W) p.x = 0;
+            if (p.y < 0) p.y = H; if (p.y > H) p.y = 0;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.fillStyle = p.red ? 'rgba(230,48,48,0.6)' : 'rgba(220,220,220,0.4)';
+            ctx.fill();
+        });
+
+        /* connecting lines */
+        for (let i = 0; i < pts.length; i++) {
+            for (let j = i + 1; j < pts.length; j++) {
+                const dx = pts[i].x - pts[j].x;
+                const dy = pts[i].y - pts[j].y;
+                const d  = Math.sqrt(dx * dx + dy * dy);
+                if (d < 120) {
+                    ctx.beginPath();
+                    ctx.moveTo(pts[i].x, pts[i].y);
+                    ctx.lineTo(pts[j].x, pts[j].y);
+                    ctx.strokeStyle = (pts[i].red || pts[j].red)
+                        ? `rgba(230,48,48,${0.22 * (1 - d / 120)})`
+                        : `rgba(200,200,200,${0.14 * (1 - d / 120)})`;
+                    ctx.lineWidth = 0.6;
+                    ctx.stroke();
+                }
+            }
+        }
+
+        requestAnimationFrame(draw);
+    }
+    draw();
+</script>
+</body>
+</html>

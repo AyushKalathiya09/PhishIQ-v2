@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PhishIQ – Contact Messages</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg:      #0c0c0c;
+            --border:  rgba(255,255,255,0.07);
+            --red:     #e63030;
+            --white:   #f0f0f0;
+            --text:    #e0e0e0;
+            --muted:   #555555;
+            --card:    rgba(20,20,20,0.82);
+        }
+        [data-theme="light"] {
+            --bg:      #efefef;
+            --border:  rgba(0,0,0,0.11);
+            --red:     #cc1f1f;
+            --white:   #111111;
+            --text:    #1a1a1a;
+            --muted:   #888888;
+            --card:    rgba(255,255,255,0.92);
+        }
+
+        [data-theme="light"] .bg-grid { background-image: linear-gradient(rgba(0,0,0,0.07) 1px,transparent 1px), linear-gradient(90deg,rgba(0,0,0,0.07) 1px,transparent 1px); background-size:60px 60px; }
+        [data-theme="light"] .bg-vignette { background: radial-gradient(ellipse at 50% 40%,rgba(204,31,31,0.06) 0%,#efefef 70%); }
+        [data-theme="light"] .bg-scanlines { background: repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,0.022) 3px,rgba(0,0,0,0.022) 4px); }
+        [data-theme="light"] .blob1 { background: rgba(204,31,31,0.11); }
+        [data-theme="light"] .blob2 { background: rgba(204,31,31,0.08); }
+        [data-theme="light"] .blob3 { background: rgba(204,31,31,0.05); }
+        [data-theme="light"] header  { background: rgba(239,239,239,0.90); }
+        [data-theme="light"] .table-card { box-shadow: 0 2px 16px rgba(0,0,0,0.08); border-color: rgba(0,0,0,0.10); }
+
+        *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* BG */
+        .bg-grid { position:fixed;inset:0;z-index:0;pointer-events:none; background-image:linear-gradient(rgba(255,255,255,0.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,0.025) 1px,transparent 1px); background-size:60px 60px; }
+        .bg-vignette { position:fixed;inset:0;z-index:0;pointer-events:none; background:radial-gradient(ellipse at 50% 50%,transparent 30%,var(--bg) 85%); }
+        .bg-scanlines { position:fixed;inset:0;z-index:0;pointer-events:none; background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,0.04) 3px,rgba(0,0,0,0.04) 4px); }
+        #bg-canvas { position:fixed;inset:0;z-index:0;pointer-events:none; }
+        .blob { position:fixed;border-radius:50%;filter:blur(150px);pointer-events:none;z-index:0; }
+        .blob1 { width:600px;height:600px;background:rgba(230,48,48,0.08);top:-200px;left:-150px;animation:blobmove 20s ease-in-out infinite alternate; }
+        .blob2 { width:500px;height:500px;background:rgba(230,48,48,0.06);bottom:-180px;right:-120px;animation:blobmove 24s ease-in-out infinite alternate-reverse; }
+        .blob3 { width:300px;height:300px;background:rgba(200,200,200,0.03);top:50%;left:50%;animation:blobmove 16s ease-in-out infinite alternate; }
+        @keyframes blobmove { from{transform:translate(0,0);}to{transform:translate(32px,24px);} }
+
+        /* HEADER */
+        header {
+            position:sticky;top:0;z-index:200;
+            padding:0.85rem 0;
+            background:rgba(12,12,12,0.82);
+            backdrop-filter:blur(18px);
+            border-bottom:1px solid var(--border);
+        }
+        .header-inner {
+            padding:0 3rem;
+            display:flex;justify-content:space-between;align-items:center;
+        }
+        .logo {
+            font-size:1.55rem;font-weight:700;
+            text-decoration:none;color:var(--white);letter-spacing:-0.5px;
+            display:flex;align-items:center;gap:0.6rem;
+        }
+        .logo em { color:var(--red);font-style:normal; }
+        .admin-badge {
+            font-size:0.62rem;font-weight:700;
+            background:rgba(230,48,48,0.15);
+            color:var(--red);border:1px solid rgba(230,48,48,0.3);
+            padding:0.18rem 0.55rem;border-radius:4px;
+            text-transform:uppercase;letter-spacing:1px;
+        }
+        .nav-links { display:flex;gap:2rem;align-items:center; }
+        .nav-links a {
+            text-decoration:none;color:var(--muted);
+            font-size:0.88rem;font-weight:500;transition:color 0.2s;
+        }
+        .nav-links a:hover { color:var(--white); }
+        .theme-toggle {
+            background:none;border:1px solid var(--border);
+            border-radius:6px;font-size:1rem;cursor:pointer;
+            color:var(--muted);padding:0.28rem 0.5rem;transition:border-color 0.2s;
+        }
+        .theme-toggle:hover { border-color:var(--red); }
+
+        /* MAIN */
+        .container {
+            position:relative;z-index:1;
+            padding:2.5rem 3rem;
+            animation:rise 0.6s ease both;
+        }
+
+        .page-title {
+            font-size:1.6rem;font-weight:700;
+            color:var(--white);letter-spacing:-0.5px;margin-bottom:0.3rem;
+        }
+        .page-title span { color:var(--red); }
+        .page-sub { font-size:0.82rem;color:var(--muted);margin-bottom:2rem; }
+
+        /* TABLE CARD */
+        .table-card {
+            background:var(--card);
+            border:1px solid var(--border);
+            border-radius:12px;
+            overflow:hidden;
+        }
+        .table-header {
+            padding:1.2rem 1.5rem;
+            border-bottom:1px solid var(--border);
+            display:flex;justify-content:space-between;align-items:center;
+        }
+        .table-header h2 { font-size:0.95rem;font-weight:600;color:var(--white); }
+        .table-header .count {
+            font-size:0.72rem;color:var(--muted);
+            background:rgba(255,255,255,0.05);
+            border:1px solid var(--border);
+            padding:0.2rem 0.65rem;border-radius:4px;
+        }
+
+        table { width:100%;border-collapse:collapse; }
+        thead tr { border-bottom:1px solid var(--border);background:rgba(255,255,255,0.02); }
+        th {
+            padding:0.8rem 1rem;text-align:left;
+            font-size:0.7rem;text-transform:uppercase;
+            letter-spacing:1px;color:var(--muted);font-weight:600;
+        }
+        td {
+            padding:0.85rem 1rem;font-size:0.82rem;
+            border-bottom:1px solid var(--border);color:var(--text);
+            vertical-align:top;
+        }
+        tbody tr:last-child td { border-bottom:none; }
+        tbody tr:hover { background:rgba(255,255,255,0.02); }
+
+        .msg-cell {
+            max-width:340px;
+            font-size:0.8rem;color:var(--muted);
+            line-height:1.5;
+        }
+        .email-cell {
+            font-size:0.78rem;color:var(--muted);
+            font-family:monospace;
+        }
+        .id-cell {
+            font-size:0.75rem;color:var(--muted);
+            font-family:monospace;
+        }
+
+        /* DELETE */
+        .delete-btn {
+            color:var(--red);text-decoration:none;
+            font-size:0.8rem;font-weight:600;
+            transition:opacity 0.2s;
+            padding:0.3rem 0.8rem;
+            border:1px solid rgba(230,48,48,0.3);
+            border-radius:6px;
+            background:rgba(230,48,48,0.08);
+            display:inline-block;
+        }
+        .delete-btn:hover { opacity:0.7; }
+
+        /* EMPTY */
+        .empty-msg {
+            padding:3rem;text-align:center;
+            color:var(--muted);font-size:0.85rem;
+        }
+
+        /* FOOTER */
+        footer {
+            position:relative;z-index:1;
+            text-align:center;padding:1.2rem;
+            margin-top:3rem;border-top:1px solid var(--border);
+            color:var(--muted);font-size:0.75rem;
+        }
+        footer a { color:var(--white);text-decoration:none; }
+        footer a:hover { color:var(--red); }
+
+        @keyframes rise { from{opacity:0;transform:translateY(16px);}to{opacity:1;transform:translateY(0);} }
+
+        @media(max-width:900px) {
+            table { font-size:0.75rem; }
+            .header-inner,.container { padding-left:1.5rem;padding-right:1.5rem; }
+            .msg-cell { max-width:180px; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- BG -->
+<div class="bg-grid"></div>
+<div class="bg-vignette"></div>
+<div class="bg-scanlines"></div>
+<canvas id="bg-canvas"></canvas>
+<div class="blob blob1"></div>
+<div class="blob blob2"></div>
+<div class="blob blob3"></div>
+
+<!-- HEADER -->
+<header>
+    <div class="header-inner">
+        <a href="{{ url_for('home') }}" class="logo">
+            Phish<em>IQ</em>
+            <span class="admin-badge">Admin</span>
+        </a>
+        <div class="nav-links">
+            <a href="{{ url_for('admin') }}">Dashboard</a>
+            <a href="{{ url_for('database') }}">Database</a>
+            <a href="{{ url_for('logout') }}">Logout</a>
+            <button class="theme-toggle" id="themeToggle">🌙</button>
+        </div>
+    </div>
+</header>
+
+<!-- MAIN -->
+<div class="container">
+
+    <div class="page-title">Contact <span>Messages</span></div>
+    <div class="page-sub">All messages submitted through the contact form.</div>
+
+    <div class="table-card">
+        <div class="table-header">
+            <h2>Inbox</h2>
+            <span class="count">{{ messages|length }} message{% if messages|length != 1 %}s{% endif %}</span>
+        </div>
+
+        {% if messages %}
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Message</th>
+                    <th>Time</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for msg in messages %}
+                <tr>
+                    <td class="id-cell">#{{ msg.id }}</td>
+                    <td>{{ msg.name }}</td>
+                    <td class="email-cell">{{ msg.email }}</td>
+                    <td class="msg-cell">{{ msg.message }}</td>
+                    <td>{{ msg.time }}</td>
+                    <td>
+                        <a href="{{ url_for('delete_message', msg_id=msg.id) }}"
+                           class="delete-btn"
+                           onclick="return confirm('Delete this message?');">
+                            Delete
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty-msg">No contact messages yet.</div>
+        {% endif %}
+    </div>
+
+</div>
+
+<!-- FOOTER -->
+<footer>
+    &copy; <span id="yr"></span> PhishIQ &ndash; Admin Panel
+    &nbsp;&middot;&nbsp; <a href="{{ url_for('home') }}">Home</a>
+</footer>
+
+<script>
+    document.getElementById('yr').textContent = new Date().getFullYear();
+
+    /* theme */
+    const toggleBtn = document.getElementById('themeToggle');
+    const html = document.documentElement;
+    const savedTheme = localStorage.getItem('phishiq-theme') || 'dark';
+    html.setAttribute('data-theme', savedTheme);
+    toggleBtn.textContent = savedTheme === 'dark' ? '☀️' : '🌙';
+    toggleBtn.addEventListener('click', function () {
+        const newTheme = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        html.setAttribute('data-theme', newTheme);
+        localStorage.setItem('phishiq-theme', newTheme);
+        toggleBtn.textContent = newTheme === 'dark' ? '☀️' : '🌙';
+    });
+
+    /* particles */
+    const cv = document.getElementById('bg-canvas');
+    const ctx = cv.getContext('2d');
+    let W, H;
+    function resize() { W = cv.width = innerWidth; H = cv.height = innerHeight; }
+    resize(); window.addEventListener('resize', resize);
+
+    const pts = [];
+    for (let i = 0; i < 80; i++) {
+        pts.push({
+            x: Math.random()*2400, y: Math.random()*1400,
+            vx: (Math.random()-0.5)*0.25, vy: (Math.random()-0.5)*0.25,
+            r: Math.random()*1.4+0.4, red: Math.random()<0.2
+        });
+    }
+    const rings = [];
+    for (let i = 0; i < 5; i++) {
+        rings.push({ x:Math.random()*1800+200, y:Math.random()*1000+100,
+            r:Math.random()*80+40, maxR:Math.random()*180+80, spd:Math.random()*0.3+0.15 });
+    }
+    function draw() {
+        ctx.clearRect(0,0,W,H);
+        rings.forEach(ring => {
+            ring.r += ring.spd;
+            const alpha = (1-ring.r/ring.maxR)*0.06;
+            if (ring.r >= ring.maxR) { ring.r=Math.random()*80+40; ring.x=Math.random()*W; ring.y=Math.random()*H; ring.maxR=Math.random()*180+80; }
+            ctx.beginPath(); ctx.arc(ring.x,ring.y,ring.r,0,Math.PI*2);
+            ctx.strokeStyle=`rgba(230,48,48,${alpha})`; ctx.lineWidth=1; ctx.stroke();
+        });
+        pts.forEach(p => {
+            p.x+=p.vx; p.y+=p.vy;
+            if(p.x<0)p.x=W; if(p.x>W)p.x=0; if(p.y<0)p.y=H; if(p.y>H)p.y=0;
+            ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+            ctx.fillStyle=p.red?'rgba(230,48,48,0.6)':'rgba(220,220,220,0.4)'; ctx.fill();
+        });
+        for (let i=0;i<pts.length;i++) {
+            for (let j=i+1;j<pts.length;j++) {
+                const dx=pts[i].x-pts[j].x, dy=pts[i].y-pts[j].y, d=Math.sqrt(dx*dx+dy*dy);
+                if(d<120){
+                    ctx.beginPath(); ctx.moveTo(pts[i].x,pts[i].y); ctx.lineTo(pts[j].x,pts[j].y);
+                    ctx.strokeStyle=(pts[i].red||pts[j].red)?`rgba(230,48,48,${0.22*(1-d/120)})` :`rgba(200,200,200,${0.14*(1-d/120)})`;
+                    ctx.lineWidth=0.6; ctx.stroke();
+                }
+            }
+        }
+        requestAnimationFrame(draw);
+    }
+    draw();
+</script>
+</body>
+</html>
