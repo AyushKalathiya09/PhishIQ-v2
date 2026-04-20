@@ -13,7 +13,7 @@
 
 ## 🚀 Live Demo
 
-🔗 **[Coming Soon — Deployed on Render]**
+🔗 **[https://phishiq.onrender.com](https://phishiq.onrender.com)**
 
 **Demo Credentials:**
 | Role | Username | Password |
@@ -162,13 +162,16 @@ PhishIQ/
 
 ---
 
-## 👨‍💻 Author
+## 👨‍💻 Authors
 
 **Ayush Kalathiya**
 - GitHub: [@AyushKalathiya09](https://github.com/AyushKalathiya09)
+
 **Devam Pandya**
 - GitHub: [@devampandya10-dev](https://github.com/devampandya10-dev)
+
 ---
+
 
 ## 📄 License
 
