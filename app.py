@@ -20,7 +20,12 @@ load_dotenv()
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get("SECRET_KEY", "supersecretkey")
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///database.db'
+
+# Use PostgreSQL on Render (DATABASE_URL), fallback to SQLite locally
+_db_url = os.environ.get('DATABASE_URL', 'sqlite:///database.db')
+if _db_url.startswith('postgres://'):          # SQLAlchemy requires postgresql://
+    _db_url = _db_url.replace('postgres://', 'postgresql://', 1)
+app.config['SQLALCHEMY_DATABASE_URI'] = _db_url
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 app.config['WTF_CSRF_TIME_LIMIT'] = None  # tokens don't expire with session
 
@@ -162,15 +167,11 @@ def create_demo_users():
  
  
 def initialize_database():
-    db_path = os.path.join(app.instance_path, 'database.db')
- 
-    if not os.path.exists(db_path):
-        print("Database not found. Creating new database...")
-        db.create_all()
-        create_demo_users()
-        print("Database created successfully.")
-    else:
-        print("Database already exists.")
+    # db.create_all() is safe to call every time — it only creates tables
+    # that don't exist yet. Works for both SQLite and PostgreSQL.
+    db.create_all()
+    create_demo_users()   # only inserts if users don't already exist
+    print("Database initialized.")
  
  
 # ===================== ROUTES =====================
