@@ -166,7 +166,8 @@ PhishIQ/
 
 **Ayush Kalathiya**
 - GitHub: [@AyushKalathiya09](https://github.com/AyushKalathiya09)
-
+**Devam Pandya**
+- GitHub: [@devampandya10-dev](https://github.com/devampandya10-dev)
 ---
 
 ## 📄 License
