@@ -4,8 +4,7 @@ venv/
 __pycache__/
 *.pyc
 
-# Model & large data files — Too big for GitHub (>100MB limit)
-model.pkl
+# Large data files — Too big for GitHub (>100MB limit)
 dataset_phishing.csv
 malicious_phish.csv
 verified_online.csv
