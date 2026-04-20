@@ -82,11 +82,12 @@
         .logo {
             font-size:1.55rem;font-weight:700;
             text-decoration:none;color:var(--white);letter-spacing:-0.5px;
-            display:flex;align-items:center;gap:0.6rem;
+            display:flex;align-items:center;gap:0;
         }
         .logo em { color:var(--red);font-style:normal; }
         .admin-badge {
             font-size:0.62rem;font-weight:700;
+	    margin-left:0.6rem;
             background:rgba(230,48,48,0.15);
             color:var(--red);border:1px solid rgba(230,48,48,0.3);
             padding:0.18rem 0.55rem;border-radius:4px;
@@ -212,7 +213,7 @@
         .url-cell {
             max-width:420px;overflow:hidden;
             text-overflow:ellipsis;white-space:nowrap;
-            font-family:monospace;font-size:0.78rem;color:var(--muted);
+            font-family:monospace;font-size:0.78rem;color:var(--text);
         }
         .empty-msg { padding:2rem 1.5rem;color:var(--muted);font-size:0.85rem; }
 
@@ -246,7 +247,7 @@
 <header>
     <div class="header-inner">
         <a href="{{ url_for('home') }}" class="logo">
-            Phish<em>IQ</em>
+            Phish<span style="color:var(--red)">IQ</span>
             <span class="admin-badge">Admin</span>
         </a>
         <div class="nav-links">
@@ -319,7 +320,7 @@
                 <tr>
                     <td>{{ item.user.username }}</td>
                     <td class="url-cell" title="{{ item.url }}">{{ item.url }}</td>
-                    <td>{{ item.time }}</td>
+                    <td>{{ item.time.strftime('%d-%m-%Y %I:%M %p') if item.time else '—' }}</td>
                 </tr>
                 {% endfor %}
             </tbody>

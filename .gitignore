@@ -1,0 +1,27 @@
+# Environment & secrets — NEVER push these to GitHub
+.env
+venv/
+__pycache__/
+*.pyc
+
+# Model & large data files — Too big for GitHub (>100MB limit)
+model.pkl
+dataset_phishing.csv
+malicious_phish.csv
+verified_online.csv
+web-page-phishing-detection-dataset.zip
+
+# IDE files
+.vscode/
+*.swp
+*.swo
+
+# OS generated files
+Thumbs.db
+.DS_Store
+
+# Instance folder (SQLite database — user data, not meant for repo)
+instance/
+
+# Feedback CSV (runtime generated)
+feedback.csv

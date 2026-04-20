@@ -206,7 +206,7 @@
             padding: 0.8rem 1rem;
             font-family: monospace;
             font-size: 0.82rem;
-            color: var(--muted);
+            color: var(--text);
             word-break: break-all;
             margin-bottom: 1.8rem;
         }
@@ -352,7 +352,6 @@
         <a href="{{ url_for('home') }}" class="logo">Phish<span>IQ</span></a>
         <div class="nav-links">
             <a href="{{ url_for('dashboard') }}">Dashboard</a>
-            <a href="{{ url_for('database') }}">Database</a>
             <a href="{{ url_for('logout') }}">Logout</a>
             <button class="theme-toggle" id="themeToggle">🌙</button>
         </div>
@@ -393,28 +392,16 @@
         <div class="url-box">{{ url }}</div>
 
         <!-- CONFIDENCE METER -->
-        <div class="meter">
-            <div class="meter-header">
-                <span class="meter-label">Threat Confidence</span>
-                <span class="meter-pct">
-                    {% if risk == 'High Risk' %}90%
-                    {% elif risk == 'Medium Risk' %}60%
-                    {% else %}25%{% endif %}
-                </span>
-            </div>
-            <div class="progress">
-                <div class="progress-bar"
-                     style="width:
-                        {% if risk == 'High Risk' %}90%
-                        {% elif risk == 'Medium Risk' %}60%
-                        {% else %}25%{% endif %};
-                     background:
-                        {% if risk == 'High Risk' %}var(--danger)
-                        {% elif risk == 'Medium Risk' %}var(--warning)
-                        {% else %}var(--safe){% endif %};">
-                </div>
-            </div>
+    <div class="meter">
+        <div class="meter-header">
+            <span class="meter-label">Threat Confidence</span>
+            <span class="meter-pct">{{ score }}%</span>
         </div>
+        <div class="progress">
+            <div class="progress-bar" style="width: {{ score }}%;
+                background: {% if risk == 'High Risk' %}var(--danger){% elif risk == 'Medium Risk' %}var(--warning){% else %}var(--safe){% endif %};"></div>
+        </div>
+    </div>
 
         <!-- TWO COLUMN: DETECTION + TIPS -->
         <div class="result-grid">
@@ -453,7 +440,6 @@
         <!-- BUTTONS -->
         <div class="button-group">
             <a href="{{ url_for('dashboard') }}" class="btn btn-primary">Scan Another URL →</a>
-            <a href="{{ url_for('database') }}" class="btn btn-outline">View Database</a>
         </div>
 
     </div>
@@ -463,7 +449,6 @@
 <!-- FOOTER -->
 <footer>
     &copy; <span id="yr"></span> PhishIQ &ndash; AI Powered Phishing Detection System
-    &nbsp;&middot;&nbsp; <a href="{{ url_for('home') }}">Home</a>
 </footer>
 
 <script>

@@ -213,12 +213,11 @@
             Phish<em>IQ</em>
             <span class="admin-badge">Admin</span>
         </a>
-        <div class="nav-links">
-            <a href="{{ url_for('admin') }}">Dashboard</a>
-            <a href="{{ url_for('database') }}">Database</a>
-            <a href="{{ url_for('logout') }}">Logout</a>
-            <button class="theme-toggle" id="themeToggle">🌙</button>
-        </div>
+		<div class="nav-links">
+    			<a href="{{ url_for('admin') }}">Admin Panel</a>
+    			<a href="{{ url_for('logout') }}">Logout</a>
+    			<button class="theme-toggle" id="themeToggle" aria-label="Toggle Theme" title="Toggle Theme">🌙</button>
+		</div>
     </div>
 </header>
 
@@ -253,13 +252,12 @@
                     <td>{{ msg.name }}</td>
                     <td class="email-cell">{{ msg.email }}</td>
                     <td class="msg-cell">{{ msg.message }}</td>
-                    <td>{{ msg.time }}</td>
+                    <td>{{ msg.time.strftime('%d-%m-%Y %I:%M %p') if msg.time else '—' }}</td>
                     <td>
-                        <a href="{{ url_for('delete_message', msg_id=msg.id) }}"
-                           class="delete-btn"
-                           onclick="return confirm('Delete this message?');">
-                            Delete
-                        </a>
+                        <form action="{{ url_for('delete_message', msg_id=msg.id) }}" method="POST" style="display:inline;" onsubmit="return confirm('Delete this message?');">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="delete-btn" style="background:rgba(230,48,48,0.08); border:1px solid rgba(230,48,48,0.3); border-radius:6px; cursor:pointer; font-family:inherit; outline:none;">Delete</button>
+                        </form>
                     </td>
                 </tr>
                 {% endfor %}
@@ -339,7 +337,11 @@
                 }
             }
         }
-        requestAnimationFrame(draw);
+        if (document.hidden) {
+            setTimeout(() => requestAnimationFrame(draw), 500);
+        } else {
+            requestAnimationFrame(draw);
+        }
     }
     draw();
 </script>

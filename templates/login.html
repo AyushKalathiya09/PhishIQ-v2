@@ -320,7 +320,8 @@
         {% endwith %}
 
         <form method="POST" action="{{ url_for('login') }}">
-	   <input type="hidden" name="next" value="{{ request.args.get('next', '') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ request.args.get('next', '') }}">
             <div class="form-group">
                 <label>Username</label>
                 <input type="text" name="username" placeholder="Enter your username" required autocomplete="off">
