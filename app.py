@@ -281,7 +281,9 @@ def dashboard():
 
     total_scans = Scan.query.filter_by(user_id=current_user.id).count()
 
-    today_start = datetime.combine(date.today(), datetime.min.time())
+    # Use IST midnight as today's boundary (server may run in UTC)
+    ist_now = get_ist_time()
+    today_start = ist_now.replace(hour=0, minute=0, second=0, microsecond=0)
     check_count_today = Scan.query.filter(
         Scan.user_id == current_user.id,
         Scan.time >= today_start
@@ -511,7 +513,10 @@ def delete_scan(scan_id):
     if current_user.role != "admin":
         return redirect(url_for('dashboard'))
  
-    scan = Scan.query.get_or_404(scan_id)
+    scan = db.session.get(Scan, scan_id)
+    if scan is None:
+        flash("Scan not found.", "danger")
+        return redirect(url_for('database'))
     db.session.delete(scan)
     db.session.commit()
  
@@ -525,7 +530,10 @@ def delete_message(msg_id):
     if current_user.role != "admin":
         return redirect(url_for('dashboard'))
  
-    message = ContactMessage.query.get_or_404(msg_id)
+    message = db.session.get(ContactMessage, msg_id)
+    if message is None:
+        flash("Message not found.", "danger")
+        return redirect(url_for('admin_messages'))
     db.session.delete(message)
     db.session.commit()
  

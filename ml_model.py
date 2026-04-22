@@ -17,10 +17,46 @@ GOOGLE_API_KEY    = os.environ.get("GOOGLE_API_KEY", "")
 URLSCAN_API_KEY   = os.environ.get("URLSCAN_API_KEY", "")
 VIRUSTOTAL_API_KEY = os.environ.get("VIRUSTOTAL_API_KEY", "")
 
+# ── Safe Browsing startup sanity-check ───────────────────────────
+_GSB_AVAILABLE: bool = False
+
+def _check_gsb_availability():
+    """Called once at import time to verify the Safe Browsing API key works."""
+    global _GSB_AVAILABLE
+    if not GOOGLE_API_KEY:
+        print("[SafeBrowsing] WARNING: GOOGLE_API_KEY not set - Safe Browsing disabled.")
+        return
+    try:
+        endpoint = f"https://safebrowsing.googleapis.com/v4/threatMatches:find?key={GOOGLE_API_KEY}"
+        payload = {
+            "client": {"clientId": "phishiq-health", "clientVersion": "1.0"},
+            "threatInfo": {
+                "threatTypes": ["MALWARE"],
+                "platformTypes": ["ANY_PLATFORM"],
+                "threatEntryTypes": ["URL"],
+                "threatEntries": [{"url": "https://example.com"}]
+            }
+        }
+        r = requests.post(endpoint, json=payload, timeout=5)
+        if r.status_code == 200:
+            _GSB_AVAILABLE = True
+            print("[SafeBrowsing] OK - API active and working.")
+        elif r.status_code == 403:
+            print("[SafeBrowsing] WARNING: 403 Forbidden - Safe Browsing API not enabled for this key.")
+            print("  -> Enable it at: https://console.developers.google.com/apis/api/safebrowsing.googleapis.com")
+        else:
+            print(f"[SafeBrowsing] WARNING: Unexpected status {r.status_code} - disabling.")
+    except Exception as e:
+        print(f"[SafeBrowsing] WARNING: Health check failed: {e}")
+
+_check_gsb_availability()
+
 
 # ===================== API CHECKS =====================
 
 def check_google_safe_browsing(url):
+    if not _GSB_AVAILABLE:
+        return False
     try:
         endpoint = f"https://safebrowsing.googleapis.com/v4/threatMatches:find?key={GOOGLE_API_KEY}"
         payload = {
@@ -234,7 +270,9 @@ def extract_features(url: str) -> np.ndarray:
     except:
         domain_resolves = 0
 
-    domain_age_days = 365
+    # Default: 0 days = treat as brand-new/unknown domain (more suspicious)
+    # 365 was misleading — it made WHOIS-failing domains look 1 year old
+    domain_age_days = 0
     try:
         import whois
         from dateutil import parser as date_parser
