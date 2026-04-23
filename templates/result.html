@@ -413,7 +413,8 @@
                     {% for reason in message %}
                     <div class="flag-item">
                         <div class="flag-dot
-                            {% if 'age' in reason.lower() or 'reputation' in reason.lower() or 'whois' in reason.lower() %}info
+                            {% if 'No suspicious' in reason or 'appears legitimate' in reason or 'Domain age:' in reason %}ok
+                            {% elif 'shortener' in reason.lower() or 'age' in reason.lower() or 'reputation' in reason.lower() or 'whois' in reason.lower() %}info
                             {% else %}bad{% endif %}">
                         </div>
                         <span>{{ reason }}</span>

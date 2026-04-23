@@ -125,14 +125,15 @@ def check_url(url):
     if features['has_ip']:               reasons.append("IP address used instead of domain")
     if features['has_at']:               reasons.append("Contains @ symbol")
     if not features['is_https']:         reasons.append("Not using HTTPS")
-    if features['is_shortener']:         reasons.append("URL shortener detected")
+    if features['is_shortener']:         reasons.append("URL shortener — destination URL is masked")
     if features['dot_count'] > 3:        reasons.append("Too many subdomains")
     if features['has_hyphen']:           reasons.append("Hyphenated domain")
     if features['brand_spoof']:          reasons.append("Possible brand spoofing")
     if features['suspicious_tld']:       reasons.append("Suspicious top-level domain")
     if features['has_keywords']:         reasons.append("Contains phishing keywords")
     if not features['domain_resolves']:  reasons.append("Domain does not resolve")
-    if features['domain_age_days'] < 30: reasons.append("Very new domain")
+    # Only flag as new domain if WHOIS succeeded (age > 0) — 0 means WHOIS timed out
+    if 0 < features['domain_age_days'] < 30: reasons.append("Very new domain (registered < 30 days ago)")
 
     if not reasons:
         reasons.append("No suspicious indicators found")

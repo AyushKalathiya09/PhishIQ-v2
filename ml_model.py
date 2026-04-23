@@ -529,6 +529,13 @@ def predict_url(url: str, model) -> tuple:
     # ── Layer 3 — ML Model (fallback for unknown / zero-day URLs) ─
     features = extract_features(url)
     prob     = model.predict_proba(features)[0][1]
+    score    = int(prob * 100)
+
+    # URL shorteners: destination is unknown without following the redirect.
+    # Cap at Medium Risk to prevent false High Risk on valid links (bit.ly, tinyurl, etc.)
+    if any(s in ext.domain.lower() + '.' + ext.suffix.lower() for s in SHORTENERS):
+        prob = min(prob, 0.74)   # cap probability → never High Risk
+        score = min(score, 74)
 
     if prob >= 0.75:
         risk = "High Risk"
@@ -537,6 +544,5 @@ def predict_url(url: str, model) -> tuple:
     else:
         risk = "Low Risk"
 
-    score        = int(prob * 100)
     feature_dict = dict(zip(FEATURE_NAMES, features[0].tolist()))
     return risk, score, feature_dict, False
