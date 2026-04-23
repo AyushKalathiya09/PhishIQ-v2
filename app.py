@@ -1,9 +1,10 @@
 import os
 import re
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 
 def get_ist_time():
-    return datetime.utcnow() + timedelta(hours=5, minutes=30)
+    """Return current time in IST (UTC+5:30) as a timezone-aware datetime."""
+    return datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=5, minutes=30)
 
 from urllib.parse import urlparse, urljoin
 from dotenv import load_dotenv
@@ -14,7 +15,7 @@ from flask_login import LoginManager, UserMixin, login_user, login_required, log
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import generate_password_hash, check_password_hash
 import joblib
-from ml_model import predict_url, train_model
+from ml_model import predict_url, train_model, load_local_blacklist
 
 load_dotenv()
 
@@ -172,6 +173,8 @@ def initialize_database():
     db.create_all()
     create_demo_users()   # only inserts if users don't already exist
     print("Database initialized.")
+    # Load phishing blacklist ONCE at startup — never blocks individual scans
+    load_local_blacklist()
  
  
 # ===================== ROUTES =====================

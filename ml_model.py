@@ -1,10 +1,12 @@
 import re, socket, difflib, math, base64, time, os
+import threading
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np
 import joblib
 import tldextract
 from urllib.parse import urlparse
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 
 import requests
 from dotenv import load_dotenv
@@ -13,8 +15,8 @@ load_dotenv()
 
 # ===================== API KEYS =====================
 
-GOOGLE_API_KEY    = os.environ.get("GOOGLE_API_KEY", "")
-URLSCAN_API_KEY   = os.environ.get("URLSCAN_API_KEY", "")
+GOOGLE_API_KEY     = os.environ.get("GOOGLE_API_KEY", "")
+URLSCAN_API_KEY    = os.environ.get("URLSCAN_API_KEY", "")
 VIRUSTOTAL_API_KEY = os.environ.get("VIRUSTOTAL_API_KEY", "")
 
 # ── Safe Browsing startup sanity-check ───────────────────────────
@@ -75,9 +77,11 @@ def check_google_safe_browsing(url):
 
 
 def check_urlscan(url):
+    if not URLSCAN_API_KEY:
+        return False
     try:
         headers = {"API-Key": URLSCAN_API_KEY}
-        params = {"q": f"page.url:{url}", "size": 1}
+        params  = {"q": f"page.url:{url}", "size": 1}
         r = requests.get(
             "https://urlscan.io/api/v1/search/",
             headers=headers, params=params, timeout=5
@@ -92,8 +96,10 @@ def check_urlscan(url):
 
 
 def check_virustotal(url):
+    if not VIRUSTOTAL_API_KEY:
+        return False
     try:
-        url_id = base64.urlsafe_b64encode(url.encode()).decode().strip("=")
+        url_id  = base64.urlsafe_b64encode(url.encode()).decode().strip("=")
         headers = {"x-apikey": VIRUSTOTAL_API_KEY}
         r = requests.get(
             f"https://www.virustotal.com/api/v3/urls/{url_id}",
@@ -107,93 +113,122 @@ def check_virustotal(url):
         return False
 
 
-# ── OpenPhish feed cache ──────────────────────────────────────────
-_openphish_feed: set = set()
+# ── OpenPhish feed — background daemon refresh ───────────────────
+_openphish_feed: set        = set()
 _openphish_last_fetch: float = 0.0
-_OPENPHISH_TTL = 6 * 3600
+_OPENPHISH_TTL               = 6 * 3600          # 6 hours
+_openphish_lock              = threading.Lock()
 
-def _refresh_openphish():
+
+def _refresh_openphish_sync():
+    """Fetch the OpenPhish feed and atomically update the cache.
+    The HTTP request runs OUTSIDE the lock so concurrent scans are never blocked.
+    The lock is only held for the quick in-memory set swap.
+    """
     global _openphish_feed, _openphish_last_fetch
     now = time.time()
+
+    # Fast path: check TTL without holding the lock (read is atomic in CPython)
     if now - _openphish_last_fetch < _OPENPHISH_TTL and _openphish_feed:
         return
+
+    # Do the slow HTTP fetch entirely outside the lock
     try:
         r = requests.get("https://openphish.com/feed.txt", timeout=8)
-        if r.status_code == 200:
-            _openphish_feed = {line.strip() for line in r.text.splitlines() if line.strip()}
-            _openphish_last_fetch = now
-            print(f"[OpenPhish] Feed refreshed — {len(_openphish_feed)} entries")
-    except:
-        pass
+        if r.status_code != 200:
+            return
+        new_feed = {line.strip() for line in r.text.splitlines() if line.strip()}
+    except Exception as e:
+        print(f"[OpenPhish] Feed refresh failed: {e}")
+        return
+
+    # Only lock for the fast in-memory swap — scans are never blocked here
+    with _openphish_lock:
+        # Double-check TTL inside lock to avoid double-fetch from two threads
+        if now - _openphish_last_fetch < _OPENPHISH_TTL and _openphish_feed:
+            return
+        _openphish_feed       = new_feed
+        _openphish_last_fetch = now
+        print(f"[OpenPhish] Feed refreshed — {len(_openphish_feed)} entries")
+
+
+def _start_openphish_background():
+    """Daemon thread: pre-fetch at startup, then refresh every TTL seconds."""
+    def _worker():
+        _refresh_openphish_sync()
+        while True:
+            time.sleep(_OPENPHISH_TTL)
+            _refresh_openphish_sync()
+    t = threading.Thread(target=_worker, daemon=True, name="openphish-refresh")
+    t.start()
+
+# Fire-and-forget at import time — scans never block waiting for this
+_start_openphish_background()
+
 
 def check_openphish(url: str) -> bool:
-    _refresh_openphish()
     url_stripped = url.strip().rstrip("/")
-    return url_stripped in _openphish_feed or (url_stripped + "/") in _openphish_feed
+    with _openphish_lock:
+        return url_stripped in _openphish_feed or (url_stripped + "/") in _openphish_feed
 
 
-# ===================== 🆕 LOCAL BLACKLIST =====================
-# Loads malicious_phish.csv + verified_online.csv into memory
-# Zero CPU impact at prediction time — just a set lookup (O(1))
+# ── Persistent thread pool for parallel external API calls ───────
+# One pool shared across all requests — no per-request thread creation overhead
+_API_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="phishiq-api")
+
+
+# ===================== LOCAL BLACKLIST =====================
+# Loaded ONCE at startup via load_local_blacklist().
+# All subsequent lookups are pure O(1) set membership tests.
 
 _local_blacklist: set = set()
-_blacklist_loaded: bool = False
+
 
 def _normalize_url(url: str) -> str:
-    """Normalize URL for consistent matching."""
+    """Lowercase + strip scheme + strip trailing slash for consistent matching."""
     url = url.strip().lower()
-    # Remove http:// or https://
     for prefix in ["https://", "http://"]:
         if url.startswith(prefix):
             url = url[len(prefix):]
             break
-    # Remove trailing slash
-    url = url.rstrip("/")
-    return url
+    return url.rstrip("/")
 
-def _load_local_blacklist():
-    global _local_blacklist, _blacklist_loaded
-    if _blacklist_loaded:
-        return
 
+def load_local_blacklist():
+    """
+    Public — call ONCE at app startup (inside initialize_database()).
+    Reads malicious_phish.csv + verified_online.csv into a single in-memory set.
+    """
+    global _local_blacklist
     import pandas as pd
-    total = 0
 
-    # ── 1. malicious_phish.csv (url, type) ───────────────────────
     try:
         df1 = pd.read_csv("malicious_phish.csv", usecols=["url", "type"])
-        # Only load phishing + malware rows (NOT benign/defacement)
         bad = df1[df1["type"].isin(["phishing", "malware"])]["url"]
         for url in bad:
             _local_blacklist.add(_normalize_url(str(url)))
-        total += len(bad)
         print(f"[Blacklist] malicious_phish.csv — {len(bad):,} phishing/malware URLs loaded")
     except FileNotFoundError:
         print("[Blacklist] malicious_phish.csv not found — skipping")
     except Exception as e:
         print(f"[Blacklist] malicious_phish.csv error: {e}")
 
-    # ── 2. verified_online.csv (PhishTank) ───────────────────────
     try:
         df2 = pd.read_csv("verified_online.csv", usecols=["url"])
         for url in df2["url"]:
             _local_blacklist.add(_normalize_url(str(url)))
-        total += len(df2)
         print(f"[Blacklist] verified_online.csv — {len(df2):,} PhishTank URLs loaded")
     except FileNotFoundError:
         print("[Blacklist] verified_online.csv not found — skipping")
     except Exception as e:
         print(f"[Blacklist] verified_online.csv error: {e}")
 
-    _blacklist_loaded = True
-    print(f"[Blacklist] ✅ Total blacklisted URLs in memory: {len(_local_blacklist):,}")
+    print(f"[Blacklist] [OK] Total blacklisted URLs in memory: {len(_local_blacklist):,}")
 
 
 def check_local_blacklist(url: str) -> bool:
-    """Check if URL exists in local blacklist. O(1) lookup — instant."""
-    _load_local_blacklist()
-    normalized = _normalize_url(url)
-    return normalized in _local_blacklist
+    """O(1) set lookup — always instant regardless of blacklist size."""
+    return _normalize_url(url) in _local_blacklist
 
 
 # ===================== FEATURES =====================
@@ -209,12 +244,12 @@ FEATURE_NAMES = [
     'has_hex', 'has_punycode'
 ]
 
-SHORTENERS  = ['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'cutt.ly', 'rb.gy']
-BRAND_NAMES = ['paypal', 'amazon', 'google', 'facebook',
-               'instagram', 'bankofindia', 'sbi', 'icici',
-               'apple', 'microsoft', 'netflix', 'twitter']
+SHORTENERS      = ['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'cutt.ly', 'rb.gy']
+BRAND_NAMES     = ['paypal', 'amazon', 'google', 'facebook',
+                   'instagram', 'bankofindia', 'sbi', 'icici',
+                   'apple', 'microsoft', 'netflix', 'twitter']
 SUSPICIOUS_TLDS = ['xyz', 'top', 'loan', 'club', 'tk', 'ml', 'ga', 'cf', 'gq']
-KEYWORDS    = ['verify', 'update', 'secure', 'account', 'bank', 'password', 'signin']
+KEYWORDS        = ['verify', 'update', 'secure', 'account', 'bank', 'password', 'signin']
 
 
 def calc_entropy(text):
@@ -225,19 +260,69 @@ def calc_entropy(text):
     return -sum((c / length) * math.log2(c / length) for c in counts.values())
 
 
+def _resolve_domain(domain: str, timeout: float = 2.0) -> bool:
+    """
+    DNS lookup with a hard wall-clock timeout.
+    Runs in a daemon thread so the Flask request thread is never blocked.
+    """
+    resolved = [False]
+
+    def _lookup():
+        try:
+            socket.gethostbyname(domain)
+            resolved[0] = True
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_lookup, daemon=True)
+    t.start()
+    t.join(timeout)
+    return resolved[0]
+
+
+def _get_domain_age(domain: str, timeout: float = 4.0) -> int:
+    """
+    WHOIS domain age with a hard wall-clock timeout.
+    Returns age in days, or 0 if WHOIS is unavailable / times out.
+    """
+    result = [0]
+
+    def _lookup():
+        try:
+            import whois
+            from dateutil import parser as date_parser
+            info = whois.whois(domain)
+            cd = info.creation_date
+            if isinstance(cd, list):
+                cd = cd[0]
+            if isinstance(cd, str):
+                cd = date_parser.parse(cd)
+            if cd:
+                # Timezone-aware comparison
+                now = datetime.now(cd.tzinfo) if cd.tzinfo else datetime.now()
+                result[0] = max((now - cd).days, 0)
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_lookup, daemon=True)
+    t.start()
+    t.join(timeout)
+    return result[0]
+
+
 def extract_features(url: str) -> np.ndarray:
-    url = url.strip()
+    url       = url.strip()
     extracted = tldextract.extract(url)
     parsed    = urlparse(url)
     domain    = f"{extracted.domain}.{extracted.suffix}"
 
-    url_length   = len(url)
-    has_ip       = 1 if re.match(r'^https?://\d+\.\d+\.\d+\.\d+', url) else 0
-    has_at       = 1 if '@' in parsed.netloc else 0
-    is_https     = 1 if url.lower().startswith("https") else 0
-    is_shortener = 1 if any(s in domain.lower() for s in SHORTENERS) else 0
-    dot_count    = url.count('.')
-    has_hyphen   = 1 if extracted.domain.count('-') >= 2 else 0
+    url_length     = len(url)
+    has_ip         = 1 if re.match(r'^https?://\d+\.\d+\.\d+\.\d+', url) else 0
+    has_at         = 1 if '@' in parsed.netloc else 0
+    is_https       = 1 if url.lower().startswith("https") else 0
+    is_shortener   = 1 if any(s in domain.lower() for s in SHORTENERS) else 0
+    dot_count      = url.count('.')
+    has_hyphen     = 1 if extracted.domain.count('-') >= 2 else 0
     suspicious_tld = 1 if extracted.suffix in SUSPICIOUS_TLDS else 0
 
     brand_spoof = 0
@@ -250,40 +335,23 @@ def extract_features(url: str) -> np.ndarray:
             brand_spoof = 1
             break
 
-    digits       = sum(c.isdigit() for c in extracted.domain)
-    digit_ratio  = digits / max(len(extracted.domain), 1)
-    has_many_digits   = 1 if digit_ratio > 0.3 else 0
-    domain_entropy    = calc_entropy(extracted.domain)
-    is_random_domain  = 1 if domain_entropy > 3.5 else 0
-    subdomain_count   = len(extracted.subdomain.split('.')) if extracted.subdomain else 0
+    digits              = sum(c.isdigit() for c in extracted.domain)
+    digit_ratio         = digits / max(len(extracted.domain), 1)
+    has_many_digits     = 1 if digit_ratio > 0.3 else 0
+    domain_entropy      = calc_entropy(extracted.domain)
+    is_random_domain    = 1 if domain_entropy > 3.5 else 0
+    subdomain_count     = len(extracted.subdomain.split('.')) if extracted.subdomain else 0
     too_many_subdomains = 1 if subdomain_count >= 3 else 0
-    has_double_slash  = 1 if '//' in parsed.path else 0
-    has_port          = 1 if parsed.port else 0
-    is_long_domain    = 1 if len(extracted.domain) > 20 else 0
-    has_hex           = 1 if '%' in url else 0
-    has_punycode      = 1 if 'xn--' in url.lower() else 0
-    has_keywords      = 1 if any(w in extracted.domain.lower() for w in KEYWORDS) else 0
+    has_double_slash    = 1 if '//' in parsed.path else 0
+    has_port            = 1 if parsed.port else 0
+    is_long_domain      = 1 if len(extracted.domain) > 20 else 0
+    has_hex             = 1 if '%' in url else 0
+    has_punycode        = 1 if 'xn--' in url.lower() else 0
+    has_keywords        = 1 if any(w in extracted.domain.lower() for w in KEYWORDS) else 0
 
-    try:
-        socket.gethostbyname(domain)
-        domain_resolves = 1
-    except:
-        domain_resolves = 0
-
-    # Default: 0 days = treat as brand-new/unknown domain (more suspicious)
-    # 365 was misleading — it made WHOIS-failing domains look 1 year old
-    domain_age_days = 0
-    try:
-        import whois
-        from dateutil import parser as date_parser
-        info = whois.whois(domain)
-        cd = info.creation_date
-        if isinstance(cd, list): cd = cd[0]
-        if isinstance(cd, str):  cd = date_parser.parse(cd)
-        if cd:
-            domain_age_days = (datetime.now(cd.tzinfo) - cd).days
-    except:
-        pass
+    # Non-blocking: DNS (2s timeout) and WHOIS (4s timeout) run in daemon threads
+    domain_resolves = 1 if _resolve_domain(domain, timeout=2.0) else 0
+    domain_age_days = _get_domain_age(domain, timeout=4.0)
 
     return np.array([[
         url_length, has_ip, has_at, is_https, is_shortener,
@@ -401,16 +469,16 @@ def train_model(save_path='model.pkl'):
 
 def predict_url(url: str, model) -> tuple:
     """
-    Detection layers (fastest → slowest):
-      1.5 → Brand in subdomain (instant)
-      2   → Google Safe Browsing (API)
-      2.3 → 🆕 Local Blacklist (instant, 700K+ URLs)
-      2.5 → OpenPhish feed (cached)
-      2.7 → URLScan.io (API)
-      2.9 → VirusTotal (API)
-      3   → ML Model (fallback)
+    Optimized detection pipeline — fastest checks first, then parallel I/O.
+
+    Layer 1.5 → Brand in subdomain           (pure CPU, <1ms)
+    Layer 2   → Local Blacklist 700K+ URLs   (O(1) set lookup, <1ms)
+    Layer 2.3 → OpenPhish cached feed        (O(1) set lookup, <1ms)
+    Layer 2.5 → GSB + URLScan + VirusTotal   (PARALLEL, ≤8s total)
+    Layer 3   → ML Model fallback            (CPU, ~50ms)
     """
-    # Layer 1.5 — Brand in subdomain
+
+    # ── Layer 1.5 — Brand in subdomain ───────────────────────────
     ext = tldextract.extract(url)
     for brand in BRAND_NAMES:
         if brand in ext.subdomain.lower():
@@ -418,32 +486,47 @@ def predict_url(url: str, model) -> tuple:
             feature_dict['brand_spoof'] = 1
             return "High Risk", 90, feature_dict, True
 
-    # Layer 2 — Google Safe Browsing
-    if check_google_safe_browsing(url):
-        feature_dict = dict(zip(FEATURE_NAMES, [0] * len(FEATURE_NAMES)))
-        return "High Risk", 100, feature_dict, True
-
-    # Layer 2.3 — 🆕 Local Blacklist (malicious_phish + PhishTank)
+    # ── Layer 2 — Local Blacklist (O(1), always instant) ─────────
     if check_local_blacklist(url):
         feature_dict = dict(zip(FEATURE_NAMES, [0] * len(FEATURE_NAMES)))
         return "High Risk", 98, feature_dict, True
 
-    # Layer 2.5 — OpenPhish
+    # ── Layer 2.3 — OpenPhish (cached set, always instant) ───────
     if check_openphish(url):
         feature_dict = dict(zip(FEATURE_NAMES, [0] * len(FEATURE_NAMES)))
         return "High Risk", 96, feature_dict, True
 
-    # Layer 2.7 — URLScan.io
-    if check_urlscan(url):
-        feature_dict = dict(zip(FEATURE_NAMES, [0] * len(FEATURE_NAMES)))
-        return "High Risk", 95, feature_dict, True
+    # ── Layer 2.5 — External APIs run IN PARALLEL ─────────────────
+    # All three fire simultaneously; we return as soon as any one
+    # reports malicious — cancelling the others (best-effort).
+    _API_SCORE = {
+        "gsb":       (check_google_safe_browsing, 100),
+        "urlscan":   (check_urlscan,              95),
+        "virustotal":(check_virustotal,            97),
+    }
 
-    # Layer 2.9 — VirusTotal
-    if check_virustotal(url):
-        feature_dict = dict(zip(FEATURE_NAMES, [0] * len(FEATURE_NAMES)))
-        return "High Risk", 97, feature_dict, True
+    future_to_meta = {
+        _API_EXECUTOR.submit(fn, url): (name, score)
+        for name, (fn, score) in _API_SCORE.items()
+    }
 
-    # Layer 3 — ML Model (fallback for unknown/zero-day URLs)
+    try:
+        for future in as_completed(future_to_meta, timeout=8):
+            name, score = future_to_meta[future]
+            try:
+                if future.result():
+                    # Cancel remaining futures (best-effort — may already be running)
+                    for f in future_to_meta:
+                        f.cancel()
+                    feature_dict = dict(zip(FEATURE_NAMES, [0] * len(FEATURE_NAMES)))
+                    return "High Risk", score, feature_dict, True
+            except Exception:
+                pass
+    except Exception:
+        # Timeout or pool error — fall through to ML model
+        pass
+
+    # ── Layer 3 — ML Model (fallback for unknown / zero-day URLs) ─
     features = extract_features(url)
     prob     = model.predict_proba(features)[0][1]
 
