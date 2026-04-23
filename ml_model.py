@@ -530,9 +530,9 @@ def predict_url(url: str, model) -> tuple:
     features = extract_features(url)
     prob     = model.predict_proba(features)[0][1]
 
-    if prob >= 0.85:
+    if prob >= 0.75:
         risk = "High Risk"
-    elif prob >= 0.45:
+    elif prob >= 0.40:
         risk = "Medium Risk"
     else:
         risk = "Low Risk"
