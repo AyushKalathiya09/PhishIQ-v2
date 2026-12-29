@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, when, badge %}
+{% block title %}QR code scanner{% endblock %}
+{% block description %}Upload a picture of a QR code and check what it opens before you scan it.{% endblock %}
+{% block robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="page-head"><h1>QR code scanner</h1><p class="muted">See what a QR code contains before you act on it. The picture is not saved.</p></div>
+<div class="stack">
+  {% if upi %}
+  <section class="card">
+    <h2>This is a UPI payment code</h2>
+    <p><strong>Paying this sends money from you.</strong> You never need to scan a code or enter a PIN to receive money.</p>
+    <ul class="list"><li>Name: {{ upi.name or 'not given' }}</li><li>UPI ID: {{ upi.payee_id or 'not given' }}</li>{% if upi.amount %}<li>Amount: ₹{{ upi.amount }}</li>{% endif %}</ul>
+    <p class="hint">The name is written by whoever made the code and may be false.</p>
+  </section>
+  {% elif text %}
+  <section class="card"><h2>Text inside the code</h2><p class="url">{{ text[:2000] }}</p><p class="hint">This is not a web link. Do not act on it unless you trust the source.</p></section>
+  {% endif %}
+  <form class="card" method="post" enctype="multipart/form-data" data-busy="Reading…">{{ csrf() }}
+    <div class="field"><label for="image">Picture of the QR code (up to 5 MB)</label><input id="image" type="file" name="image" accept="image/*" required></div>
+    <button class="btn" type="submit">Check QR code</button>
+  </form>
+</div>
+{% endblock %}

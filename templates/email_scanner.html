@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, badge, pdf_button %}
+{% block title %}Email scanner{% endblock %}
+{% block description %}Paste an email or upload a .eml file to check it for fraud.{% endblock %}
+{% block robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Email scanner</h1><p class="muted">Check an email, SMS or chat message for signs of fraud. It is not saved.</p></div>
+<div class="stack">
+  {% if result %}
+  <section class="card" aria-live="polite">
+    <h2>Result {{ badge(result.risk) }}</h2>
+    <div class="{{ result.risk.split()[0]|lower }}"><div class="meter"><i style="--v:{{ result.score }}%"></i></div></div>
+    <p class="muted">Fraud score {{ result.score }} out of 100{% if result.sender %} · From: {{ result.sender }}{% endif %}{% if result.subject %} · Subject: {{ result.subject }}{% endif %}</p>
+    {% if not result.had_headers %}<p class="hint">No email headers found, so the sender could not be checked. Upload the .eml file for a fuller check.</p>{% endif %}
+  </section>
+  <div class="two">
+    <section class="card"><h2>Warning signs</h2>
+      {% if result.findings %}<ul class="list">{% for f in result.findings %}<li>{{ f.text }}</li>{% endfor %}</ul>
+      {% else %}<p class="muted">No common fraud signs found. That does not prove it is safe.</p>{% endif %}
+    </section>
+    <section class="card"><h2>Links in the message</h2>
+      {% if result.links %}<ul class="list">{% for link in result.links %}<li>{{ badge(link.risk) }}<p class="url">{{ link.url }}</p><p class="hint">{{ link.reasons|join(' · ') }}</p></li>{% endfor %}</ul>
+      {% else %}<p class="muted">No links found.</p>{% endif %}
+    </section>
+  </div>
+  <div class="actions">{{ pdf_button(token) }}</div>
+  {% endif %}
+  <form class="card" method="post" enctype="multipart/form-data" data-busy="Analysing…">
+    {{ csrf() }}
+    <div class="field"><label for="email_text">Email or message text</label>
+      <textarea id="email_text" name="email_text" rows="10">{{ email_text }}</textarea>
+      <p class="hint">Include the headers (From, Subject, Reply-To) if you can.</p></div>
+    <div class="field"><label for="eml">Or upload a file (.eml or .txt, up to 1 MB)</label><input id="eml" type="file" name="eml" accept=".eml,.txt"></div>
+    <button class="btn" type="submit">Analyse</button>
+    <p class="hint">Links inside the message may be sent to security services to be checked.</p>
+  </form>
+</div>
+{% endblock %}

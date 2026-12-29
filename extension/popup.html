@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PhishIQ</title>
+<style>
+  body { width: 300px; margin: 0; padding: 14px; font: 14px system-ui, sans-serif; background: #0b0c10; color: #e8e9ee; }
+  h1 { font-size: 16px; margin: 0 0 10px; }
+  input, button { width: 100%; box-sizing: border-box; padding: 8px; margin-top: 6px; border-radius: 8px; border: 1px solid #2a2e3a; background: #1b1e27; color: inherit; font: inherit; }
+  button { background: #c81e1e; border-color: #c81e1e; cursor: pointer; }
+  p, li { overflow-wrap: anywhere; }
+  .High { color: #ff6b6b; } .Medium { color: #ffb020; } .Low { color: #35d07f; }
+</style>
+</head>
+<body>
+<h1>PhishIQ</h1>
+<button id="check" type="button">Check this page</button>
+<p id="result" role="status"></p>
+<ul id="reasons"></ul>
+<details>
+  <summary>Settings</summary>
+  <input id="server" type="url" placeholder="https://your-phishiq-site" aria-label="Site address">
+  <input id="token" type="password" placeholder="Token from your Account page" aria-label="Token">
+  <button id="save" type="button">Save</button>
+</details>
+<script src="popup.js"></script>
+</body>
+</html>

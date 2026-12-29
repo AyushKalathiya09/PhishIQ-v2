@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, when, badge %}
+{% block title %}Privacy{% endblock %}
+{% block description %}What PhishIQ saves and what it sends to other services.{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Privacy</h1></div>
+<div class="stack">
+  <section class="card"><h2>What is saved</h2><ul class="list">
+    <li>Your username, email address and a hashed password.</li>
+    <li>Links you scan, including links from QR codes and the browser extension, with their result. You can delete them in History.</li>
+    <li>Links you report, and messages you send through the contact form.</li>
+  </ul></section>
+  <section class="card"><h2>What is not saved</h2><p>Email and message text, attachments and QR pictures are analysed and then discarded.</p></section>
+  <section class="card"><h2>What leaves this site</h2><p>When configured, a checked link may be sent to Google Safe Browsing, VirusTotal and URLScan.io, and its domain looked up in WHOIS. This includes links found in emails. Do not submit private links, such as password reset links.</p></section>
+  <section class="card"><h2>Who can see it</h2><p>The site admin can see accounts, scan history, reports and contact messages.</p></section>
+  <section class="card"><h2>Questions</h2><p><a href="mailto:ayushkalathiya9106@gmail.com">ayushkalathiya9106@gmail.com</a></p></section>
+</div>
+{% endblock %}

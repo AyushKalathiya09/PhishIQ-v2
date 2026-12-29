@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, when, badge %}
+{% block title %}Safe sites{% endblock %}
+{% block description %}Hosts the admin trusts.{% endblock %}
+{% block robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Safe sites</h1><p class="muted">Exact host names that rules and the model will not flag. Blacklists and security services still apply.</p></div>
+<div class="stack">
+  <form class="card" method="post">
+    {{ csrf() }}
+    <label for="host">Host name</label>
+    <div class="inline-form"><input id="host" name="host" maxlength="255" placeholder="phishiq.onrender.com" required><button class="btn" type="submit">Add</button></div>
+  </form>
+  <section class="card">
+    {% if sites %}
+    <table><thead><tr><th>Host</th><th>Action</th></tr></thead><tbody>
+    {% for site in sites %}<tr><td data-label="Host"><span class="url">{{ site.host }}</span></td>
+      <td data-label="Action"><form method="post" action="{{ url_for('delete_safe_site', site_id=site.id) }}" data-confirm="Remove this site?">{{ csrf() }}<button class="btn ghost small" type="submit">Remove</button></form></td></tr>{% endfor %}
+    </tbody></table>
+    {% else %}<p class="muted">The list is empty.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

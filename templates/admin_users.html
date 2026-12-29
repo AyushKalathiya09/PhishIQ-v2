@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, when, badge %}
+{% block title %}Users{% endblock %}
+{% block description %}Accounts and password reset links.{% endblock %}
+{% block robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Users</h1></div>
+<div class="stack">
+  {% if reset_url %}<section class="card"><h2>Reset link for {{ link_user.username }}</h2><p class="url">{{ reset_url }}</p><p class="hint">Send it to the user privately. It works once, for 1 hour.</p></section>{% endif %}
+  <section class="card">
+    <table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Action</th></tr></thead><tbody>
+    {% for u in users %}<tr><td data-label="Name">{{ u.username }}</td><td data-label="Email">{{ u.email }}</td><td data-label="Role">{{ u.role }}</td>
+      <td data-label="Action"><form method="post" action="{{ url_for('admin_reset_link', user_id=u.id) }}">{{ csrf() }}<button class="btn ghost small" type="submit">Reset link</button></form></td></tr>{% endfor %}
+    </tbody></table>
+  </section>
+</div>
+{% endblock %}

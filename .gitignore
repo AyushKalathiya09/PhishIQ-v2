@@ -24,3 +24,9 @@ instance/
 
 # Feedback CSV (runtime generated)
 feedback.csv
+
+# Local virtual environment
+.venv/
+
+# Downloaded datasets
+data/

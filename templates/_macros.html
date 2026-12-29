@@ -1,0 +1,7 @@
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+
+{% macro pdf_button(token) %}<form method="post" action="{{ url_for('report_pdf') }}">{{ csrf() }}<input type="hidden" name="token" value="{{ token }}"><button class="btn ghost" type="submit">Download PDF</button></form>{% endmacro %}
+
+{% macro badge(risk) %}<span class="badge {{ risk.split()[0]|lower }}">{{ risk }}</span>{% endmacro %}
+
+{% macro when(time) %}{{ time.strftime('%d-%m-%Y %I:%M %p') if time else '—' }}{% endmacro %}

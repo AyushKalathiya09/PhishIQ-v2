@@ -18,27 +18,20 @@ This project was developed as a college final-year project, with an emphasis on 
 
 **URL:** [https://phishiq.onrender.com](https://phishiq.onrender.com)
 
-**Demo Credentials:**
-
-| Role  | Username | Password |
-|-------|----------|----------|
-| Admin | admin    | admin123 |
-| User  | demo     | demo123  |
+**Accounts:** there are no built-in passwords. Set `ADMIN_PASSWORD` (and optionally `DEMO_PASSWORD`) as environment variables.
 
 ---
 
 ## Key Features
 
 **Machine Learning Detection**
-- Gradient Boosting Classifier trained on over 11,700 labelled URLs
-- Extracts 20+ structural and lexical features from each URL
-- Achieves approximately 97% accuracy with ~99% ROC-AUC score
-- Model is serialized as `model.pkl` using Joblib and loaded at startup
+- Gradient boosting model on 20 features read from the URL text
+- Training and live scanning share the same feature code (`features.py`)
+- Rules on top for look-alike brand names, IP addresses, punycode and very new domains
 
-**Multi-Layer Detection Pipeline**
-- Six sequential detection layers, from fast rule-based checks to API lookups to ML fallback
-- Short-circuits as soon as a definitive verdict is reached, minimizing latency
-- API results are cached to reduce redundant external calls
+**Detection Pipeline**
+- Blacklists and threat intelligence first, then the model and rules
+- Well known sites are recognised to reduce false alarms
 
 **Real-Time API Integration**
 - Google Safe Browsing — checks URLs against Google's continuously updated threat database
@@ -46,9 +39,9 @@ This project was developed as a college final-year project, with an emphasis on 
 - URLScan.io — performs reputation analysis and behavioral scanning
 - OpenPhish Community Feed — checks against a live, community-sourced phishing feed
 
-**Local Blacklist**
-- Bundled with over 700,000 known malicious URLs sourced from the `malicious_phish.csv` and PhishTank datasets
-- Lookups are performed in-memory using a Python set for near-instant response
+**Local Blacklist (optional)**
+- Loads `malicious_phish.csv` and PhishTank's `verified_online.csv` if you place them in the project folder
+- These files are too large for GitHub and are not included
 
 **User Authentication and Role-Based Access**
 - Secure registration and login with password hashing via Werkzeug
@@ -67,54 +60,74 @@ This project was developed as a college final-year project, with an emphasis on 
 
 **Security**
 - CSRF protection on all forms via Flask-WTF
-- Rate limiting via Flask-Limiter to prevent abuse
+- Rate limiting on login, registration, scan, report and contact forms
 - Open redirect prevention on login flow
 - No raw passwords stored — all hashed with Werkzeug's PBKDF2-SHA256
 
 ---
 
-## Detection Pipeline — Layer Breakdown
+## Detection Pipeline
 
-The pipeline processes each URL through the following layers in sequence. Each layer can either return a definitive verdict (safe or phishing) or pass the URL to the next layer.
-
-| Layer | Method                                      | Typical Speed |
-|-------|---------------------------------------------|---------------|
-| 1.5   | Brand name spoofing in subdomain (rule-based) | Instant       |
-| 2.0   | Google Safe Browsing API                    | ~200 ms       |
-| 2.3   | Local Blacklist (700,000+ known URLs)        | Instant       |
-| 2.5   | OpenPhish Community Feed (cached)           | Instant       |
-| 2.7   | URLScan.io API                              | ~300 ms       |
-| 2.9   | VirusTotal API (flags if 3+ engines detect) | ~300 ms       |
-| 3.0   | ML Model — Gradient Boosting fallback       | ~50 ms        |
-
-If no prior layer produces a verdict, the Machine Learning model is used as the final decision-maker.
+| Step | Method |
+|------|--------|
+| 1 | Local blacklist |
+| 2 | OpenPhish community feed |
+| 3 | Google Safe Browsing, URLScan.io, VirusTotal (in parallel) |
+| 4 | Well known website check |
+| 5 | Machine learning model plus rules |
 
 ---
 
-## Machine Learning Model — Performance
+## Email Fraud Scanner
 
-The model was trained using 5-Fold Stratified Cross-Validation on the Kaggle Web Page Phishing Detection Dataset.
+Paste an email or message, or upload a `.eml` file. It is analysed and not saved.
 
-| Metric    | Score   |
-|-----------|---------|
-| Accuracy  | ~97%    |
-| Precision | ~97%    |
-| Recall    | ~97%    |
-| F1 Score  | ~97%    |
-| ROC-AUC   | ~99%    |
+It combines rules with a language model (`email_model.pkl`, TF-IDF and logistic regression). The model adds points only when it is very confident.
 
-**Model configuration:** `GradientBoostingClassifier` — 200 estimators, max_depth=5, learning_rate=0.1
+| Model test (threshold 0.9) | Bad mail caught | False alarms |
+|------|------|------|
+| Held out mail from the training sources | 96% | under 0.1% |
+| SpamAssasin, a source it never saw | 11% | 0.1% |
 
-**Features used for classification (20+ total):**
-- URL length, hostname length, path length, query string length
-- Number of dots, hyphens, underscores, slashes, digits, special characters
-- Presence of IP address in hostname
-- Count of subdomains
-- Presence of HTTPS
-- Use of URL shortening services
-- Presence of suspicious keywords (login, secure, verify, update, account, etc.)
-- Top-level domain risk score
-- Entropy of the URL string
+The first row is optimistic, because the model learns the habits of each source. The second is closer to real use. Retrain with `python train_email.py data` using the "Phishing Email Curated Datasets" (Champa et al., zenodo.org/records/8339691, CC BY 4.0).
+
+It checks the sender (fake display name, different reply domain, failed SPF/DKIM/DMARC), the wording (urgency, threats, password or OTP requests, prizes, payments), links (including text that hides a different destination) and risky attachments. It can miss well written fraud and can flag genuine mail.
+
+---
+
+## More Features
+
+- **Report review:** a reported link changes results only after the admin approves it.
+- **Safe sites:** the admin can list hosts that rules and the model should not flag.
+- **QR scanner:** checks the link in a QR picture, and shows who a UPI code pays.
+- **PDF report:** download any scan result.
+- **Accounts:** change password, reset link (by email or from the admin), delete your history.
+- **Privacy page** at `/privacy`.
+
+### Browser extension
+
+1. In Chrome, open `chrome://extensions` and turn on Developer mode.
+2. Choose **Load unpacked** and select the `extension` folder.
+3. On your PhishIQ **Account** page, copy the site address and token into the extension settings.
+
+---
+
+## How Well Does It Detect?
+
+Whole scanner (model and rules, with blacklists and APIs switched off), measured on 29 December 2026:
+
+| Test | Flagged as Medium or High |
+|------|---------------------------|
+| Phishing links from the OpenPhish feed, held out half (150) | 77% |
+| Popular website homepages, Tranco top 100k (5,000) | 3.1% false alarms |
+| Ordinary inner pages from unseen domains (5,000) | 10.3% false alarms |
+
+The model alone is weak (29% recall, ROC-AUC 0.76 on unseen domains). Much of today's detection comes from rules, such as the one for free hosting platforms, so every page on those platforms is at least Medium Risk. The feed is a small sample from one day. "Low Risk" is not proof that a link is safe.
+
+```bash
+python train.py path/to/malicious_phish.csv
+python evaluate.py data/openphish.txt data/tranco.zip path/to/malicious_phish.csv
+```
 
 ---
 
@@ -141,27 +154,22 @@ The model was trained using 5-Fold Stratified Cross-Validation on the Kaggle Web
 ```
 PhishIQ/
 ├── app.py                  Main Flask application, all routes and view logic
-├── ml_model.py             ML model training, feature extraction, API integrations
+├── ml_model.py             Scanning pipeline and API integrations
+├── features.py             URL features and brand rules
+├── email_scanner.py        Email and message fraud checks
+├── evaluate.py             Detection and false alarm measurement
+├── static/                 Stylesheet, script, icon and share image
+├── train.py                Model training
+├── tests/                  Automated tests
 ├── main.py                 Production entry point used by Gunicorn
-├── migrate_db.py           Database schema migration utility
 ├── Procfile                Render deployment configuration
 ├── gunicorn.conf.py        Gunicorn worker and timeout settings
 ├── requirements.txt        All Python package dependencies with pinned versions
 ├── .env.example            Environment variable template for local setup
 ├── .gitignore              Files and directories excluded from version control
-├── model.pkl               Serialized trained ML model (auto-generated on first run)
-├── dataset_phishing.csv    Training dataset (Kaggle Web Page Phishing Detection)
-├── malicious_phish.csv     Local blacklist dataset (700,000+ malicious URLs)
-├── templates/              Jinja2 HTML templates
-│   ├── home.html           Landing page and URL scan form
-│   ├── dashboard.html      User scan history
-│   ├── result.html         Detailed scan result page
-│   ├── admin.html          Admin overview panel
-│   ├── admin_reported.html Admin view for reported URLs
-│   ├── login.html
-│   ├── register.html
-│   └── contact.html
-└── static/                 CSS stylesheets, JavaScript, and static assets
+├── model.pkl               Serialized trained ML model
+├── malicious_phish.csv     Training data and blacklist (not in GitHub)
+└── templates/              Pages, all built on base.html
 ```
 
 ---
@@ -173,8 +181,8 @@ Follow the steps below to run PhishIQ on your local machine.
 ### Step 1 — Clone the Repository
 
 ```bash
-git clone https://github.com/AyushKalathiya09/PhishIQ.git
-cd PhishIQ
+git clone https://github.com/AyushKalathiya09/PhishIQ-v2.git
+cd PhishIQ-v2
 ```
 
 ### Step 2 — Create a Virtual Environment
@@ -207,17 +215,18 @@ Edit `.env` and provide the following values:
 
 ```
 SECRET_KEY=any_long_random_string_here
+ADMIN_PASSWORD=at_least_8_characters
 GOOGLE_API_KEY=your_google_safe_browsing_api_key
 VIRUSTOTAL_API_KEY=your_virustotal_api_key
 URLSCAN_API_KEY=your_urlscan_io_api_key
 ```
 
-### Step 5 — Download the Training Dataset (Optional — Only if Retraining the Model)
+### Step 5 - Run the Tests (Optional)
 
-Download the dataset from Kaggle:
-[Web Page Phishing Detection Dataset](https://www.kaggle.com/datasets/shashwatwork/web-page-phishing-detection-dataset)
-
-Place `dataset_phishing.csv` in the root project directory. The model (`model.pkl`) will be automatically trained and saved on the first application run if it is not already present.
+```bash
+pip install pytest
+python -m pytest
+```
 
 ### Step 6 — Run the Application
 
@@ -256,6 +265,8 @@ Gunicorn is configured with appropriate worker count and timeout settings in `gu
 
 Set the following environment variables in the Render dashboard under **Environment**:
 - `SECRET_KEY`
+- `ADMIN_PASSWORD`
+- `SITE_URL` (your own domain, used in the sitemap and share links)
 - `GOOGLE_API_KEY`
 - `VIRUSTOTAL_API_KEY`
 - `URLSCAN_API_KEY`

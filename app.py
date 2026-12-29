@@ -1,5 +1,10 @@
 import os
 import re
+import ssl
+from functools import wraps
+import secrets
+import smtplib
+from email.message import EmailMessage
 from datetime import datetime, date, timedelta, timezone
 
 def get_ist_time():
@@ -9,18 +14,39 @@ def get_ist_time():
 from urllib.parse import urlparse, urljoin
 from dotenv import load_dotenv
 from flask import session
-from flask import Flask, render_template, redirect, url_for, request, flash
+from flask import Flask, abort, render_template, redirect, url_for, request, flash
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
-from flask_wtf.csrf import CSRFProtect
+from flask_wtf.csrf import CSRFProtect, CSRFError
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash, check_password_hash
 import joblib
-from ml_model import predict_url, train_model, load_local_blacklist
+from ml_model import predict_url, load_local_blacklist
+from email_scanner import analyze_email
+from itsdangerous import BadData, URLSafeTimedSerializer
+from features import parse_url
+from ml_model import set_community_lists
+from pdf_report import build_pdf
+from qr_scanner import read_qr, upi_details
+from train import train_model
 
 load_dotenv()
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = os.environ.get("SECRET_KEY", "supersecretkey")
+_secret_key = os.environ.get("SECRET_KEY")
+if not _secret_key:
+    print("WARNING: SECRET_KEY not set - using a random key, logins reset on restart.")
+    _secret_key = secrets.token_hex(32)
+app.config['SECRET_KEY'] = _secret_key
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024      # phone photos of QR codes
+app.config['MAX_FORM_MEMORY_SIZE'] = 1024 * 1024
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+if os.environ.get("RENDER"):   # behind Render's HTTPS proxy
+    app.config['SESSION_COOKIE_SECURE'] = True
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 # Use PostgreSQL on Render (DATABASE_URL), fallback to SQLite locally
 _db_url = os.environ.get('DATABASE_URL', 'sqlite:///database.db')
@@ -32,6 +58,7 @@ app.config['WTF_CSRF_TIME_LIMIT'] = None  # tokens don't expire with session
 
 db = SQLAlchemy(app)
 csrf = CSRFProtect(app)
+limiter = Limiter(get_remote_address, app=app, storage_uri="memory://")
  
 login_manager = LoginManager()
 login_manager.init_app(app)
@@ -78,6 +105,22 @@ class ContactMessage(db.Model):
     time = db.Column(db.DateTime, default=get_ist_time)
  
  
+class Report(db.Model):
+    """A link a user reported. It affects scans only after an admin approves it."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    url = db.Column(db.String(500), nullable=False)
+    status = db.Column(db.String(20), default="pending", nullable=False)
+    time = db.Column(db.DateTime, default=get_ist_time)
+    user = db.relationship('User')
+
+
+class SafeSite(db.Model):
+    """A host the admin trusts, so rules and the model do not flag it."""
+    id = db.Column(db.Integer, primary_key=True)
+    host = db.Column(db.String(255), unique=True, nullable=False)
+
+
 # ===================== LOGIN MANAGER =====================
  
 @login_manager.user_loader
@@ -100,85 +143,188 @@ def is_safe_url(target):
     )
 
 
+def is_valid_scan_url(url):
+    if not url or len(url) > 500:
+        return False
+    try:
+        parsed = urlparse(url)
+        parsed.port   # raises ValueError for a bad port
+    except ValueError:
+        return False
+    return parsed.scheme in ('http', 'https') and bool(parsed.hostname)
+
+
 # ===================== PHISHING LOGIC =====================
 
+def sync_lists():
+    set_community_lists(
+        [r.url for r in Report.query.filter_by(status="approved")],
+        [s.host for s in SafeSite.query],
+    )
+
+
 def check_url(url):
-    risk, score, features, is_api_hit = predict_url(url, ml_model)
-
-    # API-layer hits — return immediately with the single correct reason.
-    if is_api_hit:
-        API_REASONS = {
-            100: "Flagged by Google Safe Browsing as malicious",
-            98:  "Found in local blacklist (malicious_phish / PhishTank)",   # 🆕
-            97:  "Flagged by VirusTotal (3+ engines) as malicious",
-            96:  "Found in OpenPhish community phishing database",
-            95:  "Flagged by URLScan.io as malicious",
-            90:  "Brand name found in subdomain — possible spoofing",
-        }
-
-        reason = API_REASONS.get(score, "Flagged by security API")
-        return risk, [reason], score
+    sync_lists()
+    return predict_url(url, ml_model)
 
 
-    # ML model path — build reasons from actual extracted features
-    reasons = []
-    if features['has_ip']:               reasons.append("IP address used instead of domain")
-    if features['has_at']:               reasons.append("Contains @ symbol")
-    if not features['is_https']:         reasons.append("Not using HTTPS")
-    if features['is_shortener']:         reasons.append("URL shortener — destination URL is masked")
-    if features['dot_count'] > 3:        reasons.append("Too many subdomains")
-    if features['has_hyphen']:           reasons.append("Hyphenated domain")
-    if features['brand_spoof']:          reasons.append("Possible brand spoofing")
-    if features['suspicious_tld']:       reasons.append("Suspicious top-level domain")
-    if features['has_keywords']:         reasons.append("Contains phishing keywords")
-    if not features['domain_resolves']:  reasons.append("Domain does not resolve")
-    # Only flag as new domain if WHOIS succeeded (age > 0) — 0 means WHOIS timed out
-    if 0 < features['domain_age_days'] < 30: reasons.append("Very new domain (registered < 30 days ago)")
-
-    if not reasons:
-        reasons.append("No suspicious indicators found")
-        reasons.append("Domain appears legitimate")
-        reasons.append(f"Domain age: {int(features['domain_age_days'] // 365)} years")
-
-    return risk, reasons, score
+TIPS = {
+    "High Risk": ["Do NOT enter passwords or payment details on this website",
+                  "Close the page", "Report the link so others are warned"],
+    "Medium Risk": ["Check the spelling of the domain carefully",
+                    "Reach the company through its official app or website",
+                    "Do not enter sensitive information"],
+    "Low Risk": ["Still check the address before signing in",
+                 "Use a different password on each site", "Turn on two-factor authentication"],
+}
 
 
- 
+def signed(salt):
+    return URLSafeTimedSerializer(app.config['SECRET_KEY'], salt=salt)
+
+
+def pdf_token(subject, risk, score, reasons):
+    """Signed copy of a result, so the PDF can be made without storing anything."""
+    return signed('pdf').dumps([subject[:500], risk, score, [r[:300] for r in reasons][:40]])
+
+
+def save_scan(user_id, url, risk, score):
+    db.session.add(Scan(user_id=user_id, url=url, risk=risk, score=score, time=get_ist_time()))
+    db.session.commit()
+
+
+def show_result(url):
+    risk, reasons, score = check_url(url)
+    save_scan(current_user.id, url, risk, score)
+    return render_template('result.html', url=url, risk=risk, message=reasons, score=score,
+                           confidence=min(score, 100), tips=TIPS[risk],
+                           token=pdf_token(url, risk, score, reasons))
+
+
+def move_old_reports():
+    """Reports made before approval existed were saved as High Risk scans."""
+    for scan in Scan.query.filter_by(is_reported=True).all():
+        db.session.add(Report(user_id=scan.user_id, url=scan.url, time=scan.time))
+        scan.is_reported = False
+    db.session.commit()
+
+
 # ===================== DATABASE INITIALIZATION =====================
  
-def create_demo_users():
-    if not User.query.filter_by(username="admin").first():
-        admin_user = User(
-            username="admin",
-            email="admin@phishiq.com",
-            password=generate_password_hash("admin123"),
-            role="admin"
-        )
-        db.session.add(admin_user)
- 
-    if not User.query.filter_by(username="demo").first():
-        demo_user = User(
-            username="demo",
-            email="demo@phishiq.com",
-            password=generate_password_hash("demo123"),
-            role="user"
-        )
-        db.session.add(demo_user)
- 
+# Passwords published in older versions of the README. Never leave them active.
+OLD_DEFAULT_PASSWORDS = {"admin": "admin123", "demo": "demo123"}
+
+
+def _ensure_user(username, role, password):
+    """Create the account if a password is configured, and retire old defaults."""
+    user = User.query.filter_by(username=username).first()
+    if password and len(password) < 8:
+        print(f"WARNING: password for '{username}' is shorter than 8 characters - ignored.")
+        password = None
+
+    if user is None:
+        if password:
+            db.session.add(User(username=username, email=f"{username}@phishiq.com",
+                                password=generate_password_hash(password), role=role))
+        return
+
+    # A configured password always wins, so it can be set or changed later.
+    if password:
+        if not check_password_hash(user.password, password):
+            user.password = generate_password_hash(password)
+    elif check_password_hash(user.password, OLD_DEFAULT_PASSWORDS[username]):
+        user.password = generate_password_hash(secrets.token_urlsafe(32))
+        print(f"Disabled the old default password of '{username}'.")
+
+
+def create_default_users():
+    _ensure_user("admin", "admin", os.environ.get("ADMIN_PASSWORD"))
+    _ensure_user("demo", "user", os.environ.get("DEMO_PASSWORD"))
     db.session.commit()
- 
- 
+
+
 def initialize_database():
     # db.create_all() is safe to call every time — it only creates tables
     # that don't exist yet. Works for both SQLite and PostgreSQL.
     db.create_all()
-    create_demo_users()   # only inserts if users don't already exist
+    create_default_users()
+    move_old_reports()
     print("Database initialized.")
     # Load phishing blacklist ONCE at startup — never blocks individual scans
     load_local_blacklist()
  
  
 # ===================== ROUTES =====================
+
+ERROR_PAGES = {
+    400: ("Request expired", "Please reload the page and try again."),
+    404: ("Page not found", "The page you asked for does not exist or has moved."),
+    405: ("Not allowed", "That action is not available from this address."),
+    413: ("File too large", "Emails must be under 1 MB and pictures under 5 MB."),
+    429: ("Too many requests", "Please wait a minute and try again."),
+    500: ("Something went wrong", "The error is on our side. Please try again."),
+}
+
+
+def error_page(error):
+    code = getattr(error, "code", 500)
+    title, text = ERROR_PAGES.get(code, ERROR_PAGES[500])
+    return render_template("error.html", code=code, title=title, text=text), code
+
+
+for _code in ERROR_PAGES:
+    app.register_error_handler(_code, error_page)
+app.register_error_handler(CSRFError, error_page)
+
+
+# ===================== SEO =====================
+
+# Set SITE_URL to your own domain once you have one.
+SITE_URL = os.environ.get("SITE_URL", "").rstrip("/")
+PUBLIC_PAGES = ["home", "privacy", "contact", "register", "login"]
+
+
+def site_url():
+    return SITE_URL or request.url_root.rstrip("/")
+
+
+@app.context_processor
+def page_context():
+    return {"site_url": site_url(), "year": get_ist_time().year}
+
+
+def text_response(body, mimetype="text/plain"):
+    return app.response_class(body, mimetype=mimetype)
+
+
+@app.route('/robots.txt')
+def robots():
+    return text_response(f"User-agent: *\nDisallow: /admin\nDisallow: /dashboard\n"
+                         f"Disallow: /database\nSitemap: {site_url()}/sitemap.xml\n")
+
+
+@app.route('/sitemap.xml')
+def sitemap():
+    urls = "".join(f"<url><loc>{site_url()}{url_for(page)}</loc></url>" for page in PUBLIC_PAGES)
+    return text_response('<?xml version="1.0" encoding="UTF-8"?>'
+                         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                         f"{urls}</urlset>", "application/xml")
+
+
+@app.route('/llms.txt')
+def llms():
+    return text_response(f"""# PhishIQ
+> A student project that checks links and emails for signs of phishing.
+
+- [Home]({site_url()}/): what PhishIQ does
+- [Create account]({site_url()}/register): needed to use the scanners
+- [Contact]({site_url()}/contact)
+""")
+
+
+@app.route('/favicon.ico')
+def favicon():
+    return redirect(url_for('static', filename='favicon.svg'), code=301)
  
 @app.route('/')
 def home():
@@ -193,6 +339,7 @@ def home():
  
  
 @app.route('/register', methods=['GET', 'POST'])
+@limiter.limit("5 per minute", methods=['POST'])
 def register():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
@@ -237,6 +384,7 @@ def register():
  
  
 @app.route('/login', methods=['GET', 'POST'])
+@limiter.limit("10 per minute", methods=['POST'])
 def login():
 
     if current_user.is_authenticated:
@@ -305,86 +453,62 @@ def dashboard():
     )
  
 @app.route('/submit', methods=['POST'])
+@limiter.limit("20 per minute")
 @login_required
 def submit():
     url = request.form.get('url', '').strip()
 
     # --- URL input validation ---
-    parsed_url = urlparse(url)
-    if not url or parsed_url.scheme not in ('http', 'https') or not parsed_url.netloc:
-        flash("Please enter a valid URL starting with http:// or https://", "danger")
+    if not is_valid_scan_url(url):
+        flash("Please enter a valid URL starting with http:// or https:// (max 500 characters)", "danger")
         return redirect(url_for('dashboard'))
 
-    risk, reasons, score = check_url(url)
- 
-    if risk == "High Risk":
-        tips = [
-            "Do NOT enter credentials on this website",
-            "Report this URL immediately",
-            "Avoid sharing personal information",
-            "Close the page immediately"
-        ]
-    elif risk == "Medium Risk":
-        tips = [
-            "Verify domain spelling carefully",
-            "Check SSL certificate details",
-            "Avoid entering sensitive information"
-        ]
-    else:
-        tips = [
-            "Always verify website authenticity",
-            "Use strong passwords",
-            "Enable 2-Factor Authentication"
-        ]
- 
-    new_scan = Scan(
-        user_id=current_user.id,
-        url=url,
-        risk=risk,
-        score=score,
-        time=get_ist_time()
-    )
+    return show_result(url)
 
-    db.session.add(new_scan)
-    db.session.commit()
- 
-    confidence = min(score, 100)
- 
-    return render_template(
-        'result.html',
-        url=url,
-        risk=risk,
-        message=reasons,
-        score=score,
-        confidence=confidence,
-        tips=tips
-    )
- 
- 
+
+@app.route('/email-scanner', methods=['GET', 'POST'])
+@login_required
+@limiter.limit("10 per minute", methods=['POST'])
+def email_scanner():
+    result, text = None, ''
+    if request.method == 'POST':
+        upload = request.files.get('eml')
+        text = request.form.get('email_text', '')
+        raw = upload.read() if upload and upload.filename else text
+        if upload and upload.filename and not upload.filename.lower().endswith(('.eml', '.txt')):
+            flash("Please upload a .eml or .txt file.", "danger")
+        elif len(raw) > 1024 * 1024:
+            flash("The email must be smaller than 1 MB.", "danger")
+        elif not raw.strip():
+            flash("Paste the email text or choose a file first.", "danger")
+        else:
+            sync_lists()
+            result = analyze_email(raw, ml_model)   # never stored
+            flash("Email analysed. It was not saved.", "success")
+
+    token = None
+    if result:
+        token = pdf_token(f"Email: {result['subject'] or '(pasted message)'}", result['risk'],
+                          result['score'], [f['text'] for f in result['findings']]
+                          + [f"{link['risk']}: {link['url']}" for link in result['links']])
+    return render_template('email_scanner.html', result=result, email_text=text, token=token)
+
+
 @app.route('/report', methods=['GET', 'POST'])
+@limiter.limit("10 per minute", methods=['POST'])
 @login_required
 def report():
     if request.method == 'POST':
         url = request.form.get('url', '').strip()
 
-        parsed_url = urlparse(url)
-        if not url or parsed_url.scheme not in ('http', 'https') or not parsed_url.netloc:
-            flash("Please enter a valid URL starting with http:// or https://", "danger")
+        if not is_valid_scan_url(url):
+            flash("Please enter a valid URL starting with http:// or https:// (max 500 characters)", "danger")
             return redirect(url_for('report'))
 
-        new_report = Scan(
-            user_id=current_user.id,
-            url=url,
-            risk="High Risk",
-            score=90,
-            time=get_ist_time(),
-            is_reported=True
-        )
-
-        db.session.add(new_report)
+        db.session.add(Report(user_id=current_user.id, url=url, time=get_ist_time()))
         db.session.commit()
- 
-        flash("URL reported successfully!", "success")
+
+        flash("Thank you. An admin will review your report.", "success")
         return redirect(url_for('dashboard'))
  
     return render_template('report.html')
@@ -474,12 +598,12 @@ def admin_reported():
         flash("Unauthorized access!", "danger")
         return redirect(url_for('dashboard'))
  
-    reports = Scan.query.filter_by(is_reported=True).order_by(Scan.id.desc()).all()
- 
+    reports = Report.query.order_by(Report.id.desc()).limit(200).all()
     return render_template('admin_reported.html', reports=reports)
- 
- 
+
+
 @app.route('/contact', methods=['GET', 'POST'])
+@limiter.limit("5 per minute", methods=['POST'])
 def contact():
     if request.method == 'POST':
         name    = request.form.get('name', '').strip()
@@ -513,12 +637,8 @@ def contact():
 @app.route('/delete_scan/<int:scan_id>', methods=['POST'])
 @login_required
 def delete_scan(scan_id):
- 
-    if current_user.role != "admin":
-        return redirect(url_for('dashboard'))
- 
     scan = db.session.get(Scan, scan_id)
-    if scan is None:
+    if scan is None or (current_user.role != "admin" and scan.user_id != current_user.id):
         flash("Scan not found.", "danger")
         return redirect(url_for('database'))
     db.session.delete(scan)
@@ -552,10 +672,243 @@ def logout():
     session.clear()
     return redirect(url_for('login'))
  
+# ===================== ADMIN ACTIONS =====================
+
+def admin_only(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if current_user.role != "admin":
+            abort(404)
+        return view(*args, **kwargs)
+    return login_required(wrapped)
+
+
+@app.route('/admin/reports/<int:report_id>/<any(approve, reject, delete):action>', methods=['POST'])
+@admin_only
+def review_report(report_id, action):
+    report = db.get_or_404(Report, report_id)
+    if action == "delete":
+        db.session.delete(report)
+    else:
+        report.status = "approved" if action == "approve" else "rejected"
+    db.session.commit()
+    flash(f"Report {action.rstrip('e')}ed.", "success")
+    return redirect(url_for('admin_reported'))
+
+
+@app.route('/admin/safe-sites', methods=['GET', 'POST'])
+@admin_only
+def safe_sites():
+    if request.method == 'POST':
+        value = request.form.get('host', '').strip().lower()
+        try:
+            host = parse_url(value)[1]
+        except ValueError:
+            host = ''
+        if not re.fullmatch(r'[a-z0-9-]+(\.[a-z0-9-]+)+', host) or len(host) > 255:
+            flash("Enter a host name such as phishiq.onrender.com", "danger")
+        elif SafeSite.query.filter_by(host=host).first():
+            flash("That site is already on the list.", "danger")
+        else:
+            db.session.add(SafeSite(host=host))
+            db.session.commit()
+            flash(f"{host} added to the safe list.", "success")
+        return redirect(url_for('safe_sites'))
+    return render_template('admin_safe_sites.html', sites=SafeSite.query.order_by(SafeSite.host).all())
+
+
+@app.route('/admin/safe-sites/<int:site_id>/delete', methods=['POST'])
+@admin_only
+def delete_safe_site(site_id):
+    db.session.delete(db.get_or_404(SafeSite, site_id))
+    db.session.commit()
+    flash("Removed from the safe list.", "success")
+    return redirect(url_for('safe_sites'))
+
+
+@app.route('/admin/users')
+@admin_only
+def admin_users():
+    return render_template('admin_users.html', users=User.query.order_by(User.id).all())
+
+
+@app.route('/admin/users/<int:user_id>/reset-link', methods=['POST'])
+@admin_only
+def admin_reset_link(user_id):
+    user = db.get_or_404(User, user_id)
+    link = site_url() + url_for('reset_password', token=reset_token(user))
+    return render_template('admin_users.html', users=User.query.order_by(User.id).all(),
+                           reset_url=link, link_user=user)
+
+
+# ===================== ACCOUNT =====================
+
+def reset_token(user):
+    # Part of the password hash is included, so a link works only once.
+    return signed('reset').dumps([user.id, user.password[-16:]])
+
+
+def read_user_token(salt, token, max_age=None):
+    try:
+        user_id, tail = signed(salt).loads(token, max_age=max_age)
+    except (BadData, ValueError, TypeError):
+        return None
+    user = db.session.get(User, user_id)
+    return user if user and user.password[-16:] == tail else None
+
+
+def send_mail(to, subject, body):
+    message = EmailMessage()
+    message['From'] = os.environ.get('SMTP_FROM') or os.environ['SMTP_USER']
+    message['To'], message['Subject'] = to, subject
+    message.set_content(body)
+    with smtplib.SMTP(os.environ['SMTP_HOST'], int(os.environ.get('SMTP_PORT', 587)), timeout=10) as smtp:
+        smtp.starttls(context=ssl.create_default_context())
+        smtp.login(os.environ['SMTP_USER'], os.environ['SMTP_PASSWORD'])
+        smtp.send_message(message)
+
+
+def mail_configured():
+    # SITE_URL is required so a forged Host header cannot change the emailed link.
+    return bool(SITE_URL and all(os.environ.get(k) for k in ('SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD')))
+
+
+@app.route('/forgot-password', methods=['GET', 'POST'])
+@limiter.limit("3 per minute", methods=['POST'])
+def forgot_password():
+    if request.method == 'POST' and mail_configured():
+        user = User.query.filter_by(email=request.form.get('email', '').strip()).first()
+        if user:
+            try:
+                send_mail(user.email, "Reset your PhishIQ password",
+                          f"Open this link within 1 hour:\n{SITE_URL}"
+                          f"{url_for('reset_password', token=reset_token(user))}\n")
+            except (OSError, smtplib.SMTPException) as error:
+                print(f"Reset email failed: {error}")
+        flash("If that email has an account, a reset link has been sent.", "success")
+        return redirect(url_for('login'))
+    return render_template('forgot_password.html', can_email=mail_configured())
+
+
+@app.route('/reset-password/<token>', methods=['GET', 'POST'])
+@limiter.limit("5 per minute", methods=['POST'])
+def reset_password(token):
+    user = read_user_token('reset', token, max_age=3600)
+    if user is None:
+        flash("That reset link is invalid or has expired.", "danger")
+        return redirect(url_for('forgot_password'))
+    if request.method == 'POST' and set_new_password(user):
+        return redirect(url_for('login'))
+    return render_template('reset_password.html')
+
+
+def set_new_password(user):
+    password = request.form.get('password', '')
+    if len(password) < (8 if user.role == "admin" else 6):
+        flash(f"Password must be at least {8 if user.role == 'admin' else 6} characters.", "danger")
+    elif password != request.form.get('confirm_password', ''):
+        flash("Passwords do not match.", "danger")
+    else:
+        user.password = generate_password_hash(password)
+        db.session.commit()
+        flash("Password changed.", "success")
+        return True
+    return False
+
+
+@app.route('/account', methods=['GET', 'POST'])
+@login_required
+@limiter.limit("10 per minute", methods=['POST'])
+def account():
+    if request.method == 'POST':
+        if not check_password_hash(current_user.password, request.form.get('current_password', '')):
+            flash("Your current password is not correct.", "danger")
+        else:
+            set_new_password(current_user)
+        return redirect(url_for('account'))
+    api_token = signed('api').dumps([current_user.id, current_user.password[-16:]])
+    return render_template('account.html', api_token=api_token)
+
+
+@app.route('/history/clear', methods=['POST'])
+@login_required
+def clear_history():
+    count = Scan.query.filter_by(user_id=current_user.id).delete()
+    db.session.commit()
+    flash(f"Deleted {count} of your scans.", "success")
+    return redirect(url_for('database'))
+
+
+@app.route('/privacy')
+def privacy():
+    return render_template('privacy.html')
+
+
+# ===================== QR, PDF, EXTENSION API =====================
+
+@app.route('/qr-scanner', methods=['GET', 'POST'])
+@login_required
+@limiter.limit("15 per minute", methods=['POST'])
+def qr_scanner():
+    text, upi = None, None
+    if request.method == 'POST':
+        upload = request.files.get('image')
+        if not upload or not upload.filename:
+            flash("Choose a picture of a QR code first.", "danger")
+        else:
+            try:
+                text = read_qr(upload.read())
+                if text is None:
+                    flash("No QR code found. Try a sharper, closer picture.", "danger")
+            except ValueError as error:
+                flash(str(error), "danger")
+        if text:
+            link = text if '://' in text else f"https://{text}" if text.lower().startswith('www.') else text
+            if is_valid_scan_url(link):
+                return show_result(link)
+            upi = upi_details(text)
+            flash("QR code read.", "success")
+    return render_template('qr_scanner.html', text=text, upi=upi)
+
+
+@app.route('/report-pdf', methods=['POST'])
+@login_required
+def report_pdf():
+    try:
+        subject, risk, score, reasons = signed('pdf').loads(request.form.get('token', ''), max_age=86400)
+    except BadData:
+        abort(400)
+    pdf = build_pdf(subject, risk, score, reasons, get_ist_time().strftime('%d-%m-%Y %I:%M %p IST'))
+    return app.response_class(pdf, mimetype='application/pdf', headers={
+        'Content-Disposition': 'attachment; filename="phishiq-report.pdf"'})
+
+
+@app.route('/api/check', methods=['POST', 'OPTIONS'])
+@csrf.exempt                       # authenticated by token, never by cookie
+@limiter.limit("30 per minute", methods=['POST'])
+def api_check():
+    headers = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST',
+               'Access-Control-Allow-Headers': 'Authorization, Content-Type'}
+    if request.method == 'OPTIONS':
+        return '', 204, headers
+    token = request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
+    user = read_user_token('api', token)
+    if user is None:
+        return {'error': 'Invalid token'}, 401, headers
+    data = request.get_json(silent=True)
+    url = data.get('url') if isinstance(data, dict) else None
+    if not isinstance(url, str) or not is_valid_scan_url(url.strip()):
+        return {'error': 'Send a valid http or https URL (max 500 characters)'}, 400, headers
+    url = url.strip()
+    risk, reasons, score = check_url(url)
+    save_scan(user.id, url, risk, score)
+    return {'url': url, 'risk': risk, 'score': score, 'reasons': reasons}, 200, headers
+
+
 # ===================== RUN =====================
  
 if __name__ == '__main__':
     with app.app_context():
         initialize_database()
-    app.run(debug=True)
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1")
 

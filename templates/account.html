@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, when, badge %}
+{% block title %}Account{% endblock %}
+{% block description %}Your password and browser extension token.{% endblock %}
+{% block robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Account</h1><p class="muted">{{ current_user.username }} · {{ current_user.email }}</p></div>
+<div class="two">
+  <form class="card" method="post">{{ csrf() }}
+    <h2>Change password</h2>
+    <div class="field"><label for="current">Current password</label><input id="current" type="password" name="current_password" autocomplete="current-password" required></div>
+    <div class="field"><label for="password">New password</label><input id="password" type="password" name="password" minlength="6" autocomplete="new-password" required></div>
+    <div class="field"><label for="confirm">Confirm new password</label><input id="confirm" type="password" name="confirm_password" minlength="6" autocomplete="new-password" required></div>
+    <button class="btn" type="submit">Change password</button>
+  </form>
+  <section class="card">
+    <h2>Browser extension</h2>
+    <p>Paste this address and token into the PhishIQ extension settings.</p>
+    <p class="url">{{ site_url }}</p>
+    <label for="token">Token</label>
+    <div class="pw"><input id="token" type="password" value="{{ api_token }}" readonly><button class="btn ghost" type="button" data-show="token">Show</button></div>
+    <p class="hint">Keep it private. Changing your password cancels it.</p>
+  </section>
+</div>
+{% endblock %}

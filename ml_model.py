@@ -1,17 +1,18 @@
-import re, socket, difflib, math, base64, time, os
+import os, base64, time
 import threading
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import numpy as np
-import joblib
-import tldextract
-from urllib.parse import urlparse
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
 
 import requests
 from dotenv import load_dotenv
 
+from features import (SHORTENERS, brand_on_free_host, extract_features, is_ip,
+                      is_trusted, on_free_host, parse_url, spoofed_brand)
+
 load_dotenv()
+
+# Set by the tests: no health checks, feeds or lookups over the network.
+OFFLINE = os.environ.get("PHISHIQ_OFFLINE") == "1"
 
 # ===================== API KEYS =====================
 
@@ -51,7 +52,8 @@ def _check_gsb_availability():
     except Exception as e:
         print(f"[SafeBrowsing] WARNING: Health check failed: {e}")
 
-_check_gsb_availability()
+if not OFFLINE:
+    _check_gsb_availability()
 
 
 # ===================== API CHECKS =====================
@@ -81,7 +83,8 @@ def check_urlscan(url):
         return False
     try:
         headers = {"API-Key": URLSCAN_API_KEY}
-        params  = {"q": f"page.url:{url}", "size": 1}
+        quoted  = url.replace("\\", "\\\\").replace('"', '\\"')
+        params  = {"q": f'page.url:"{quoted}"', "size": 1}
         r = requests.get(
             "https://urlscan.io/api/v1/search/",
             headers=headers, params=params, timeout=5
@@ -163,7 +166,8 @@ def _start_openphish_background():
     t.start()
 
 # Fire-and-forget at import time — scans never block waiting for this
-_start_openphish_background()
+if not OFFLINE:
+    _start_openphish_background()
 
 
 def check_openphish(url: str) -> bool:
@@ -231,74 +235,23 @@ def check_local_blacklist(url: str) -> bool:
     return _normalize_url(url) in _local_blacklist
 
 
-# ===================== FEATURES =====================
+# ===================== DOMAIN LOOKUPS =====================
 
-FEATURE_NAMES = [
-    'url_length', 'has_ip', 'has_at', 'is_https',
-    'is_shortener', 'dot_count', 'has_hyphen',
-    'suspicious_tld', 'brand_spoof', 'has_keywords',
-    'domain_resolves', 'domain_age_days',
-    'has_many_digits', 'is_random_domain',
-    'too_many_subdomains', 'has_double_slash',
-    'has_port', 'is_long_domain',
-    'has_hex', 'has_punycode'
-]
-
-SHORTENERS      = ['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'cutt.ly', 'rb.gy']
-BRAND_NAMES     = ['paypal', 'amazon', 'google', 'facebook',
-                   'instagram', 'bankofindia', 'sbi', 'icici',
-                   'apple', 'microsoft', 'netflix', 'twitter']
-SUSPICIOUS_TLDS = ['xyz', 'top', 'loan', 'club', 'tk', 'ml', 'ga', 'cf', 'gq']
-KEYWORDS        = ['verify', 'update', 'secure', 'account', 'bank', 'password', 'signin']
-
-
-def calc_entropy(text):
-    if not text:
-        return 0
-    counts = Counter(text)
-    length = len(text)
-    return -sum((c / length) * math.log2(c / length) for c in counts.values())
-
-
-def _resolve_domain(domain: str, timeout: float = 2.0) -> bool:
-    """
-    DNS lookup with a hard wall-clock timeout.
-    Runs in a daemon thread so the Flask request thread is never blocked.
-    """
-    resolved = [False]
-
-    def _lookup():
-        try:
-            socket.gethostbyname(domain)
-            resolved[0] = True
-        except Exception:
-            pass
-
-    t = threading.Thread(target=_lookup, daemon=True)
-    t.start()
-    t.join(timeout)
-    return resolved[0]
-
-
-def _get_domain_age(domain: str, timeout: float = 4.0) -> int:
-    """
-    WHOIS domain age with a hard wall-clock timeout.
-    Returns age in days, or 0 if WHOIS is unavailable / times out.
-    """
-    result = [0]
+def _get_domain_age(domain: str, timeout: float = 4.0):
+    """Age in days from WHOIS, or None when it is unknown.
+    A failed lookup must never look like a brand new domain."""
+    result = [None]
 
     def _lookup():
         try:
             import whois
             from dateutil import parser as date_parser
-            info = whois.whois(domain)
-            cd = info.creation_date
+            cd = whois.whois(domain).creation_date
             if isinstance(cd, list):
                 cd = cd[0]
             if isinstance(cd, str):
                 cd = date_parser.parse(cd)
             if cd:
-                # Timezone-aware comparison
                 now = datetime.now(cd.tzinfo) if cd.tzinfo else datetime.now()
                 result[0] = max((now - cd).days, 0)
         except Exception:
@@ -310,239 +263,123 @@ def _get_domain_age(domain: str, timeout: float = 4.0) -> int:
     return result[0]
 
 
-def extract_features(url: str) -> np.ndarray:
-    url       = url.strip()
-    extracted = tldextract.extract(url)
-    parsed    = urlparse(url)
-    domain    = f"{extracted.domain}.{extracted.suffix}"
+# ===================== COMMUNITY LISTS =====================
+# Filled by the app from its database before each scan.
 
-    url_length     = len(url)
-    has_ip         = 1 if re.match(r'^https?://\d+\.\d+\.\d+\.\d+', url) else 0
-    has_at         = 1 if '@' in parsed.netloc else 0
-    is_https       = 1 if url.lower().startswith("https") else 0
-    is_shortener   = 1 if any(s in domain.lower() for s in SHORTENERS) else 0
-    dot_count      = url.count('.')
-    has_hyphen     = 1 if extracted.domain.count('-') >= 2 else 0
-    suspicious_tld = 1 if extracted.suffix in SUSPICIOUS_TLDS else 0
-
-    brand_spoof = 0
-    for brand in BRAND_NAMES:
-        if brand in extracted.subdomain.lower():
-            brand_spoof = 1
-            break
-        sim = difflib.SequenceMatcher(None, extracted.domain.lower(), brand).ratio()
-        if sim > 0.8 and extracted.domain.lower() != brand:
-            brand_spoof = 1
-            break
-
-    digits              = sum(c.isdigit() for c in extracted.domain)
-    digit_ratio         = digits / max(len(extracted.domain), 1)
-    has_many_digits     = 1 if digit_ratio > 0.3 else 0
-    domain_entropy      = calc_entropy(extracted.domain)
-    is_random_domain    = 1 if domain_entropy > 3.5 else 0
-    subdomain_count     = len(extracted.subdomain.split('.')) if extracted.subdomain else 0
-    too_many_subdomains = 1 if subdomain_count >= 3 else 0
-    has_double_slash    = 1 if '//' in parsed.path else 0
-    has_port            = 1 if parsed.port else 0
-    is_long_domain      = 1 if len(extracted.domain) > 20 else 0
-    has_hex             = 1 if '%' in url else 0
-    has_punycode        = 1 if 'xn--' in url.lower() else 0
-    has_keywords        = 1 if any(w in extracted.domain.lower() for w in KEYWORDS) else 0
-
-    # Non-blocking: DNS (2s timeout) and WHOIS (4s timeout) run in daemon threads
-    domain_resolves = 1 if _resolve_domain(domain, timeout=2.0) else 0
-    domain_age_days = _get_domain_age(domain, timeout=4.0)
-
-    return np.array([[
-        url_length, has_ip, has_at, is_https, is_shortener,
-        dot_count, has_hyphen, suspicious_tld, brand_spoof,
-        has_keywords, domain_resolves, domain_age_days,
-        has_many_digits, is_random_domain, too_many_subdomains,
-        has_double_slash, has_port, is_long_domain,
-        has_hex, has_punycode
-    ]], dtype=float)
+_approved_reports: set = set()
+_safe_hosts: set = set()
 
 
-# ===================== TRAIN MODEL =====================
-
-def train_model(save_path='model.pkl'):
-    from sklearn.ensemble import GradientBoostingClassifier
-    from sklearn.model_selection import train_test_split, StratifiedKFold, cross_validate
-    from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score
-    import pandas as pd
-
-    print("=" * 55)
-    print("  PhishIQ — Model Training with Cross-Validation")
-    print("=" * 55)
-
-    try:
-        df = pd.read_csv('dataset_phishing.csv')
-        df['label'] = df['status'].map({'phishing': 1, 'legitimate': 0})
-
-        # Map pre-extracted features
-        feat_df = pd.DataFrame({
-            'url_length':         df['length_url'],
-            'has_ip':             df['ip'],
-            'has_at':             df['nb_at'].apply(lambda x: 1 if x > 0 else 0),
-            'is_https':           df['https_token'].apply(lambda x: 0 if x == 1 else 1),
-            'is_shortener':       df['shortening_service'],
-            'dot_count':          df['nb_dots'],
-            'has_hyphen':         df['nb_hyphens'].apply(lambda x: 1 if x >= 2 else 0),
-            'suspicious_tld':     df['suspecious_tld'],
-            'brand_spoof':        df['domain_in_brand'],
-            'has_keywords':       df['phish_hints'],
-            'domain_resolves':    df['whois_registered_domain'],
-            'domain_age_days':    df['domain_age'].apply(lambda x: max(x, 0)),
-            'has_many_digits':    df['ratio_digits_host'].apply(lambda x: 1 if x > 0.3 else 0),
-            'is_random_domain':   df['random_domain'],
-            'too_many_subdomains':df['nb_subdomains'].apply(lambda x: 1 if x >= 3 else 0),
-            'has_double_slash':   df['nb_dslash'].apply(lambda x: 1 if x > 0 else 0),
-            'has_port':           df['port'],
-            'is_long_domain':     df['length_hostname'].apply(lambda x: 1 if x > 20 else 0),
-            'has_hex':            df['nb_percent'].apply(lambda x: 1 if x > 0 else 0),
-            'has_punycode':       df['punycode'],
-        })
-
-        X = feat_df[FEATURE_NAMES].values
-        y = df['label'].values
-
-        counts = df['status'].value_counts()
-        print(f"\n📊 Dataset: {len(df)} samples")
-        print(f"   Legitimate : {counts.get('legitimate', 0)} (50%)")
-        print(f"   Phishing   : {counts.get('phishing', 0)} (50%)")
-
-    except FileNotFoundError:
-        raise FileNotFoundError(
-            "dataset_phishing.csv not found!\n"
-            "Download from: https://www.kaggle.com/datasets/shashwatwork/web-page-phishing-detection-dataset"
-        )
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
-    )
-
-    model = GradientBoostingClassifier(
-        n_estimators=200, learning_rate=0.1,
-        max_depth=5, random_state=42
-    )
-
-    # ── Cross-validation ─────────────────────────────────────────
-    print(f"\n🔁 Running 5-Fold Cross-Validation...")
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    cv_results = cross_validate(
-        model, X_train, y_train, cv=cv,
-        scoring=['accuracy', 'f1', 'roc_auc', 'precision', 'recall']
-    )
-    print(f"   Accuracy  : {cv_results['test_accuracy'].mean():.4f} ± {cv_results['test_accuracy'].std():.4f}")
-    print(f"   Precision : {cv_results['test_precision'].mean():.4f} ± {cv_results['test_precision'].std():.4f}")
-    print(f"   Recall    : {cv_results['test_recall'].mean():.4f} ± {cv_results['test_recall'].std():.4f}")
-    print(f"   F1 Score  : {cv_results['test_f1'].mean():.4f} ± {cv_results['test_f1'].std():.4f}")
-    print(f"   ROC-AUC   : {cv_results['test_roc_auc'].mean():.4f} ± {cv_results['test_roc_auc'].std():.4f}")
-
-    if cv_results['test_accuracy'].std() > 0.02:
-        print("\n  ⚠️  WARNING: High variance — possible overfitting!")
-    else:
-        print("\n  ✅ Low variance — model is stable.")
-
-    # ── Final training ────────────────────────────────────────────
-    print("\n🚀 Training final model...")
-    model.fit(X_train, y_train)
-
-    y_pred = model.predict(X_test)
-    y_prob = model.predict_proba(X_test)[:, 1]
-
-    print("\n📋 Classification Report:")
-    print(classification_report(y_test, y_pred, target_names=['Legitimate', 'Phishing']))
-
-    tn, fp, fn, tp = confusion_matrix(y_test, y_pred).ravel()
-    print(f"🔍 False Positive Rate : {fp/(fp+tn)*100:.2f}% (legit flagged as phishing)")
-    print(f"   False Negative Rate : {fn/(fn+tp)*100:.2f}% (phishing missed)")
-    print(f"   ROC-AUC             : {roc_auc_score(y_test, y_prob):.4f}")
-
-    joblib.dump(model, save_path)
-    print(f"\n✅ Model saved to '{save_path}'")
-    print("=" * 55)
-    return model
+def set_community_lists(approved_urls, safe_hosts):
+    global _approved_reports, _safe_hosts
+    _approved_reports = {_normalize_url(u) for u in approved_urls}
+    _safe_hosts = set(safe_hosts)
 
 
 # ===================== PREDICT =====================
 
-def predict_url(url: str, model) -> tuple:
-    """
-    Optimized detection pipeline — fastest checks first, then parallel I/O.
+HIGH, MEDIUM = 75, 40
 
-    Layer 1.5 → Brand in subdomain           (pure CPU, <1ms)
-    Layer 2   → Local Blacklist 700K+ URLs   (O(1) set lookup, <1ms)
-    Layer 2.3 → OpenPhish cached feed        (O(1) set lookup, <1ms)
-    Layer 2.5 → GSB + URLScan + VirusTotal   (PARALLEL, ≤8s total)
-    Layer 3   → ML Model fallback            (CPU, ~50ms)
-    """
 
-    # ── Layer 1.5 — Brand in subdomain ───────────────────────────
-    ext = tldextract.extract(url)
-    for brand in BRAND_NAMES:
-        if brand in ext.subdomain.lower():
-            feature_dict = dict(zip(FEATURE_NAMES, [0] * len(FEATURE_NAMES)))
-            feature_dict['brand_spoof'] = 1
-            return "High Risk", 90, feature_dict, True
+def _risk_label(score):
+    if score >= HIGH:
+        return "High Risk"
+    return "Medium Risk" if score >= MEDIUM else "Low Risk"
 
-    # ── Layer 2 — Local Blacklist (O(1), always instant) ─────────
+
+def _known_bad(url):
+    """Blacklists and threat intelligence APIs. Returns (score, reason) or None."""
+    if _normalize_url(url) in _approved_reports:
+        return 94, "Reported by users and confirmed by an admin"
     if check_local_blacklist(url):
-        feature_dict = dict(zip(FEATURE_NAMES, [0] * len(FEATURE_NAMES)))
-        return "High Risk", 98, feature_dict, True
-
-    # ── Layer 2.3 — OpenPhish (cached set, always instant) ───────
+        return 98, "Found in local blacklist (malicious_phish / PhishTank)"
     if check_openphish(url):
-        feature_dict = dict(zip(FEATURE_NAMES, [0] * len(FEATURE_NAMES)))
-        return "High Risk", 96, feature_dict, True
+        return 96, "Found in OpenPhish community phishing database"
+    if OFFLINE:
+        return None
 
-    # ── Layer 2.5 — External APIs run IN PARALLEL ─────────────────
-    # All three fire simultaneously; we return as soon as any one
-    # reports malicious — cancelling the others (best-effort).
-    _API_SCORE = {
-        "gsb":       (check_google_safe_browsing, 100),
-        "urlscan":   (check_urlscan,              95),
-        "virustotal":(check_virustotal,            97),
+    checks = {
+        _API_EXECUTOR.submit(check_google_safe_browsing, url):
+            (100, "Flagged by Google Safe Browsing as malicious"),
+        _API_EXECUTOR.submit(check_urlscan, url):
+            (95, "Flagged by URLScan.io as malicious"),
+        _API_EXECUTOR.submit(check_virustotal, url):
+            (97, "Flagged by VirusTotal (3+ engines) as malicious"),
     }
-
-    future_to_meta = {
-        _API_EXECUTOR.submit(fn, url): (name, score)
-        for name, (fn, score) in _API_SCORE.items()
-    }
-
     try:
-        for future in as_completed(future_to_meta, timeout=8):
-            name, score = future_to_meta[future]
-            try:
-                if future.result():
-                    # Cancel remaining futures (best-effort — may already be running)
-                    for f in future_to_meta:
-                        f.cancel()
-                    feature_dict = dict(zip(FEATURE_NAMES, [0] * len(FEATURE_NAMES)))
-                    return "High Risk", score, feature_dict, True
-            except Exception:
-                pass
+        for future in as_completed(checks, timeout=8):
+            if future.exception() is None and future.result():
+                return checks[future]
     except Exception:
-        # Timeout or pool error — fall through to ML model
-        pass
+        pass   # timed out: fall through to the model
+    return None
 
-    # ── Layer 3 — ML Model (fallback for unknown / zero-day URLs) ─
+
+def predict_url(url: str, model) -> tuple:
+    """Return (risk, reasons, score). Known-bad lists first, then model + rules."""
+    hit = _known_bad(url)
+    if hit:
+        return "High Risk", [hit[1]], hit[0]
+
+    parsed, host, ext, registered = parse_url(url)
+    if host in _safe_hosts and '@' not in parsed.netloc:
+        return "Low Risk", [f"{host} is on the admin's safe list",
+                            "Not found in any blacklist"], 5
+    if is_trusted(url) and '@' not in parsed.netloc:
+        return "Low Risk", [f"{registered} is a well known website",
+                            "Not found in any blacklist"], 5
+
     features = extract_features(url)
-    prob     = model.predict_proba(features)[0][1]
-    score    = int(prob * 100)
+    score = int(model.predict_proba([list(features.values())])[0][1] * 100)
+    reasons = []
 
-    # URL shorteners: destination is unknown without following the redirect.
-    # Cap at Medium Risk to prevent false High Risk on valid links (bit.ly, tinyurl, etc.)
-    if any(s in ext.domain.lower() + '.' + ext.suffix.lower() for s in SHORTENERS):
-        prob = min(prob, 0.74)   # cap probability → never High Risk
-        score = min(score, 74)
+    if features['has_ip']:
+        reasons.append("IP address used instead of domain")
+        score = max(score, 60)
+    if features['has_at']:
+        reasons.append("Contains @ symbol")
+        score = max(score, 60)
+    if features['has_punycode']:
+        reasons.append("Look-alike (punycode) characters in domain")
+        score = max(score, 50)
 
-    if prob >= 0.75:
-        risk = "High Risk"
-    elif prob >= 0.40:
-        risk = "Medium Risk"
-    else:
-        risk = "Low Risk"
+    brand = spoofed_brand(url)
+    if brand:
+        reasons.append(f"Uses the name '{brand}' but is not its official website")
+        other = features['keyword_count'] or features['suspicious_tld']
+        score = max(score, 80 if other else 55)
 
-    feature_dict = dict(zip(FEATURE_NAMES, features[0].tolist()))
-    return risk, score, feature_dict, False
+    if on_free_host(url):
+        reasons.append("Hosted on a free platform where anyone can publish a page")
+        hosted_brand = brand_on_free_host(url)
+        if hosted_brand and not brand:
+            reasons.append(f"Uses the name '{hosted_brand}' but is not its official website")
+        risky = hosted_brand or features['keyword_count']
+        score = max(score, 80 if risky else 50)
+
+    if features['suspicious_tld']:   reasons.append("Suspicious top-level domain")
+    if features['keyword_count']:    reasons.append("Contains phishing keywords")
+    if features['subdomain_count'] >= 3: reasons.append("Too many subdomains")
+    if features['host_hyphens'] >= 2:    reasons.append("Many hyphens in domain")
+    if parsed.scheme == 'http':      reasons.append("Not using HTTPS")
+
+    age = None
+    if not OFFLINE and not is_ip(host):
+        age = _get_domain_age(registered)
+    if age is not None and age < 30:
+        reasons.append("Very new domain (registered < 30 days ago)")
+        score = max(score, 60)
+
+    # The real destination of a short link is unknown, so never call it High Risk.
+    if registered in SHORTENERS:
+        reasons.append("URL shortener - destination is hidden")
+        score = min(max(score, MEDIUM), HIGH - 1)
+
+    if score < MEDIUM:
+        reasons = ["No strong phishing indicators found"] + reasons
+        if age:
+            reasons.append(f"Domain age: {age // 365} years")
+    elif not reasons:
+        reasons.append("The model found this URL similar to known phishing URLs")
+
+    return _risk_label(score), reasons, score
