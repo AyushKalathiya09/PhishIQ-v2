@@ -7,14 +7,15 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from email import message_from_bytes, message_from_string, policy
-from email.utils import parseaddr
+from email.message import EmailMessage
+from email.utils import getaddresses, parseaddr
 from html.parser import HTMLParser
 from pathlib import Path
 
 import joblib
 
 from features import BRANDS, parse_url
-from ml_model import predict_url
+from ml_model import OFFLINE, _get_domain_age, predict_url
 
 MAX_LINKS = 10
 
@@ -91,10 +92,14 @@ def _parse(raw):
     looks_like_email = re.match(
         r'\s*(from|to|subject|date|received|return-path|delivered-to|mime-version|'
         r'authentication-results|x-[\w-]+|dkim-signature|message-id):', text, re.I)
+    text = text.lstrip('\ufeff')
+    if not looks_like_email:
+        looks_like_email = (re.match(r'\s*[A-Za-z][\w-]*:', text)
+                            and re.search(r'^From:.*@', text, re.M | re.I))
     if not looks_like_email:
         return None, text
     if isinstance(raw, bytes):
-        return message_from_bytes(raw.lstrip(), policy=policy.default), ''
+        return message_from_bytes(raw.removeprefix(b'\xef\xbb\xbf').lstrip(), policy=policy.default), ''
     return message_from_string(text.lstrip(), policy=policy.default), ''
 
 
@@ -116,6 +121,16 @@ def _bodies_and_attachments(message):
             content = (part.get_payload(decode=True) or b'').decode('utf-8', 'replace')
         (html if kind == 'text/html' else plain).append(content)
     return '\n'.join(plain), '\n'.join(html), attachments
+
+
+def _fake_headers(name, address, subject):
+    headers = EmailMessage(policy=policy.default)
+    try:
+        headers['From'] = f'"{name.replace(chr(34), "")}" <{address}>'
+        headers['Subject'] = subject
+    except (ValueError, IndexError):
+        pass
+    return headers
 
 
 def _check_sender(message, add):
@@ -142,6 +157,85 @@ def _check_sender(message, add):
     return name, address
 
 
+def _header(message, name):
+    """A header as text; broken headers must not stop the scan."""
+    try:
+        return ' '.join(str(message.get(name, '')).split())[:300]
+    except Exception:
+        return ''
+
+
+def _auth_result(results, check):
+    found = re.search(rf'\b{check}=(\w+)', results, re.I)
+    return found.group(1).lower() if found else 'not found'
+
+
+def _origin_server(message):
+    """The oldest "Received" line: where the message first entered the mail system.
+    Lines written before the receiving provider can be forged."""
+    received = message.get_all('Received', [])
+    if not received:
+        return ''
+    oldest = ' '.join(str(received[-1]).split())
+    host = re.search(r'\bfrom\s+([^\s;()]+)', oldest, re.I)
+    ip = re.search(r'\[(\d{1,3}(?:\.\d{1,3}){3})\]', oldest)
+    return ' / '.join(m.group(1)[:100] for m in (host, ip) if m)
+
+
+def _addresses(message, name):
+    try:
+        pairs = getaddresses([str(v) for v in message.get_all(name, [])])
+    except Exception:
+        return ''
+    return ', '.join(address for _, address in pairs if address)[:300]
+
+
+def _email_details(message):
+    """Everything the headers say about who sent what to whom."""
+    name, address = parseaddr(_header(message, 'From'))
+    results = _header(message, 'Authentication-Results')   # first one: added by your provider
+    rows = [
+        ('Sender name', name),
+        ('Sender email', address),
+        ('Sender domain', _domain(address)),
+        ('Sent to', _addresses(message, 'To')),
+        ('Copy to (Cc)', _addresses(message, 'Cc')),
+        ('Replies go to', _addresses(message, 'Reply-To')),
+        ('Return path', _addresses(message, 'Return-Path')),
+        ('Subject', _header(message, 'Subject')),
+        ('Date', _header(message, 'Date')),
+        ('Sending server', _origin_server(message)),
+        ('Message ID', _header(message, 'Message-ID')),
+        ('SPF', _auth_result(results, 'spf')),
+        ('DKIM', _auth_result(results, 'dkim')),
+        ('DMARC', _auth_result(results, 'dmarc')),
+    ]
+    return [(label, value or 'not present') for label, value in rows]
+
+
+ADDRESS_LINE = re.compile(r'^(?:From:\s*)?"?([^<\n]{0,80}?)"?\s*<([^<>\s]+@[^<>\s]+)>')
+
+
+def _pdf_details(text):
+    """Best effort: find sender, recipient and subject in a printed email."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()][:40]
+    name = address = subject = to = ''
+    start = 0
+    for i, line in enumerate(lines):
+        if re.fullmatch(r'\d+ messages?', line) and i:     # Gmail print layout
+            subject, start = lines[i - 1], i + 1
+            break
+    for line in lines[start:]:
+        found = ADDRESS_LINE.match(line)
+        if found and not address:
+            name, address = found.group(1).strip(), found.group(2)
+        elif line.lower().startswith('to:') and not to:
+            to = line[3:].strip()
+        elif line.lower().startswith('subject:') and not subject:
+            subject = line[8:].strip()
+    return name, address, to[:300], subject[:300]
+
+
 def _check_attachments(names, add):
     for name in names:
         parts = name.lower().split('.')
@@ -153,7 +247,7 @@ def _check_attachments(names, add):
             add(20, f"Attachment '{name}' is a type often used to hide malware or fake logins")
 
 
-def analyze_email(raw, model, extra_links=()):
+def analyze_email(raw, model, extra_links=(), from_pdf=False):
     findings, total = [], 0
 
     def add(points, message):
@@ -163,12 +257,22 @@ def analyze_email(raw, model, extra_links=()):
 
     message, body = _parse(raw)
     html, attachments, sender, subject = '', [], '', ''
+    details = []
+    if message is None and from_pdf:
+        name, address, to, subject = _pdf_details(body)
+        if address:
+            details = [('Sender name', name), ('Sender email', address),
+                       ('Sender domain', _domain(address)), ('Sent to', to), ('Subject', subject)]
+            details = [(label, value or 'not found') for label, value in details]
+            _check_sender(_fake_headers(name, address, subject), add)
+            sender = f"{name} <{address}>" if name else address
     if message is not None:
         body, html, attachments = _bodies_and_attachments(message)
         subject = str(message.get('Subject', ''))
+        details = _email_details(message)
         name, address = _check_sender(message, add)
         sender = f"{name} <{address}>" if name else address
-    elif re.search(r'</?(a|p|div|html|body|br)\b', body, re.I):
+    elif not from_pdf and re.search(r'</?(a|p|div|html|body|br)\b[^@>]*>', body, re.I):
         body, html = '', body
 
     parser = _LinkParser()
@@ -215,6 +319,15 @@ def analyze_email(raw, model, extra_links=()):
 
     _check_attachments(attachments, add)
 
+    # A sender domain registered days ago is a strong warning.
+    sender_domain = _domain(parseaddr(sender)[1])
+    if sender_domain and not OFFLINE:
+        age = _get_domain_age(sender_domain)
+        if age is not None:
+            details.append(('Sender domain age', f"{age} days"))
+            if age < 30:
+                add(30, f"The sender's domain {sender_domain} is less than 30 days old")
+
     worst = max((link['score'] for link in links), default=0)
     if worst >= 75:
         add(40, "Contains a high risk link")
@@ -223,7 +336,10 @@ def analyze_email(raw, model, extra_links=()):
 
     score = min(total, 100)
     risk = "High Risk" if score >= 60 else "Medium Risk" if score >= 30 else "Low Risk"
-    return {'risk': risk, 'score': score, 'sender': sender, 'subject': subject,
+    verdict = {"High Risk": "Likely phishing - do not trust this email",
+               "Medium Risk": "Suspicious - check before you act",
+               "Low Risk": "No phishing signs found"}[risk]
+    return {'verdict': verdict, 'details': details, 'risk': risk, 'score': score, 'sender': sender, 'subject': subject,
             'findings': sorted(findings, key=lambda f: -f['points']),
             'links': links, 'attachments': attachments,
             'had_headers': message is not None}

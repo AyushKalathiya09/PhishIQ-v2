@@ -97,3 +97,48 @@ def test_unreadable_pdfs_give_a_message():
     for data in [b"not a pdf", b"%PDF-1.4 broken", pdf_bytes("")]:
         with pytest.raises(ValueError):
             read_pdf(data)
+
+
+DOWNLOADED = b"""ARC-Seal: i=1; a=rsa-sha256
+Received: by mx.google.com with SMTP id abc; Tue, 29 Dec 2026 10:00:05 +0530
+Received: from bulk.sender-host.top (bulk.sender-host.top [203.0.113.7]) by mx.google.com
+Authentication-Results: mx.google.com; dkim=fail; spf=softfail; dmarc=fail
+Return-Path: <bounce@sender-host.top>
+From: "SBI Support" <support@sender-host.top>
+To: student@example.com
+Subject: KYC pending
+Date: Tue, 29 Dec 2026 10:00:00 +0530
+Message-ID: <1@sender-host.top>
+
+Your account will be blocked today. Update your bank details now.
+"""
+
+
+def test_downloaded_email_shows_every_detail():
+    result = analyze_email(DOWNLOADED, model)
+    details = dict(result["details"])
+    assert details["Sender email"] == "support@sender-host.top"
+    assert details["Sender domain"] == "sender-host.top"
+    assert details["Sent to"] == "student@example.com"
+    assert details["Subject"] == "KYC pending"
+    assert details["Sending server"] == "bulk.sender-host.top / 203.0.113.7"
+    assert (details["SPF"], details["DKIM"], details["DMARC"]) == ("softfail", "fail", "fail")
+    assert details["Replies go to"] == "not present"
+    assert result["verdict"].startswith("Likely phishing")
+
+
+def test_printed_gmail_pdf_details():
+    text = ("Gmail\nKYC pending\n1 message\nSBI Support <support@sender-host.top> 29 December 2026\n"
+            "To: student@example.com\nUpdate your bank details now.")
+    result = analyze_email(text, model, from_pdf=True)
+    details = dict(result["details"])
+    assert details["Sender domain"] == "sender-host.top"
+    assert details["Subject"] == "KYC pending" and details["Sent to"] == "student@example.com"
+    assert "writes from" in texts(result)
+
+
+def test_hostile_headers_do_not_crash():
+    for raw in ["From: <<<@\nTo: ,,,;\nDate: nonsense\nReceived: \n\nx",
+                "From: =?bad?q?x?= <a@[\nMessage-ID: <\n\ny"]:
+        analyze_email(raw, model)
+        analyze_email(raw.encode(), model)

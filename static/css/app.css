@@ -163,3 +163,5 @@ summary { cursor: pointer; font-weight: 600; }
 details p { margin-top: 10px; color: var(--muted); }
 .cta { text-align: center; padding: 40px 20px; }
 .cta .actions { justify-content: center; margin-top: 20px; }
+tbody th[scope="row"] { text-transform: none; letter-spacing: 0; width: 180px; }
+@media (max-width: 800px) { tbody th[scope="row"] { display: block; width: 100%; border-bottom: 0; padding-bottom: 0; } td[data-label=""]::before { display: none; } }

@@ -186,7 +186,7 @@ def signed(salt):
 
 def pdf_token(subject, risk, score, reasons):
     """Signed copy of a result, so the PDF can be made without storing anything."""
-    return signed('pdf').dumps([subject[:500], risk, score, [r[:300] for r in reasons][:40]])
+    return signed('pdf').dumps([subject[:500], risk, score, [r[:300] for r in reasons][:60]])
 
 
 def save_scan(user_id, url, risk, score):
@@ -261,7 +261,7 @@ ERROR_PAGES = {
     400: ("Request expired", "Please reload the page and try again."),
     404: ("Page not found", "The page you asked for does not exist or has moved."),
     405: ("Not allowed", "That action is not available from this address."),
-    413: ("File too large", "Emails must be under 1 MB and pictures under 5 MB."),
+    413: ("File too large", "Pasted text must be under 1 MB, and files under 5 MB."),
     429: ("Too many requests", "Please wait a minute and try again."),
     500: ("Something went wrong", "The error is on our side. Please try again."),
 }
@@ -485,8 +485,8 @@ def email_scanner():
                 raw, links = read_pdf(raw)
             except ValueError as problem:
                 error = str(problem)
-        elif len(raw) > 1024 * 1024:
-            error = "The email must be smaller than 1 MB."
+        elif not name and len(raw) > 1024 * 1024:
+            error = "Pasted text must be smaller than 1 MB."
         elif not raw.strip():
             error = "Paste the email text or choose a file first."
 
@@ -494,13 +494,15 @@ def email_scanner():
             flash(error, "danger")
         else:
             sync_lists()
-            result = analyze_email(raw, ml_model, links)   # never stored
+            result = analyze_email(raw, ml_model, links, name.endswith('.pdf'))   # never stored
             flash("Email analysed. It was not saved.", "success")
 
     token = None
     if result:
         token = pdf_token(f"Email: {result['subject'] or '(pasted message)'}", result['risk'],
-                          result['score'], [f['text'] for f in result['findings']]
+                          result['score'], [result['verdict']]
+                          + [f"{label}: {value}" for label, value in result['details']]
+                          + [f['text'] for f in result['findings']]
                           + [f"{link['risk']}: {link['url']}" for link in result['links']])
     return render_template('email_scanner.html', result=result, email_text=text, token=token)
 
