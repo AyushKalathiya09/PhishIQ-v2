@@ -286,13 +286,10 @@ On first run, all tables are created automatically via `db.create_all()`.
 
 ---
 
-## Authors
+## Author
 
 **Ayush Kalathiya**
 - GitHub: [AyushKalathiya09](https://github.com/AyushKalathiya09)
-
-**Devam Pandya**
-- GitHub: [devampandya10-dev](https://github.com/devampandya10-dev)
 
 ---
 
