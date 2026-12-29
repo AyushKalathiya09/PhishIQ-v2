@@ -68,3 +68,32 @@ def test_wording_model_adds_a_reason_only_when_confident():
     assert "language model" in texts(scam)
     notes = analyze_email("Hi, the notes from class are attached. See you tomorrow.", model)
     assert "language model" not in texts(notes)
+
+
+def pdf_bytes(text, link=None):
+    from fpdf import FPDF
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=11)
+    if text:
+        pdf.multi_cell(0, 6, text)
+    if link:
+        pdf.cell(60, 8, "Click here", link=link)
+    return bytes(pdf.output())
+
+
+def test_email_saved_as_pdf():
+    from pdf_reader import read_pdf
+    text, links = read_pdf(pdf_bytes("Dear customer, verify your password now.",
+                                     "http://paypa1-secure-login.xyz/verify"))
+    result = analyze_email(text, model, links)
+    assert result["risk"] == "High Risk"
+    assert [x["url"] for x in result["links"]] == ["http://paypa1-secure-login.xyz/verify"]
+
+
+def test_unreadable_pdfs_give_a_message():
+    import pytest
+    from pdf_reader import read_pdf
+    for data in [b"not a pdf", b"%PDF-1.4 broken", pdf_bytes("")]:
+        with pytest.raises(ValueError):
+            read_pdf(data)

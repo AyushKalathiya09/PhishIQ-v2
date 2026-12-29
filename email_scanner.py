@@ -153,7 +153,7 @@ def _check_attachments(names, add):
             add(20, f"Attachment '{name}' is a type often used to hide malware or fake logins")
 
 
-def analyze_email(raw, model):
+def analyze_email(raw, model, extra_links=()):
     findings, total = [], 0
 
     def add(points, message):
@@ -198,6 +198,7 @@ def analyze_email(raw, model):
                             f"{parse_url(href)[1][:60]}")
             except ValueError:
                 pass
+    urls += [u for u in extra_links if u.lower().startswith(('http://', 'https://'))]
     urls += [u.rstrip('.,;:!?') for u in URL_RE.findall(f"{body}\n{' '.join(parser.text)}")]
 
     unique = dict.fromkeys(u if '://' in u else 'http://' + u for u in urls if len(u) <= 2000)

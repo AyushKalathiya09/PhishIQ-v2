@@ -29,6 +29,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from features import parse_url
 from ml_model import set_community_lists
 from pdf_report import build_pdf
+from pdf_reader import read_pdf
 from qr_scanner import read_qr, upi_details
 from train import train_model
 
@@ -474,16 +475,26 @@ def email_scanner():
     if request.method == 'POST':
         upload = request.files.get('eml')
         text = request.form.get('email_text', '')
-        raw = upload.read() if upload and upload.filename else text
-        if upload and upload.filename and not upload.filename.lower().endswith(('.eml', '.txt')):
-            flash("Please upload a .eml or .txt file.", "danger")
+        name = upload.filename.lower() if upload and upload.filename else ''
+        raw, links = (upload.read() if name else text), []
+        error = None
+        if name and not name.endswith(('.eml', '.txt', '.pdf')):
+            error = "Please upload a .eml, .txt or .pdf file."
+        elif name.endswith('.pdf'):
+            try:
+                raw, links = read_pdf(raw)
+            except ValueError as problem:
+                error = str(problem)
         elif len(raw) > 1024 * 1024:
-            flash("The email must be smaller than 1 MB.", "danger")
+            error = "The email must be smaller than 1 MB."
         elif not raw.strip():
-            flash("Paste the email text or choose a file first.", "danger")
+            error = "Paste the email text or choose a file first."
+
+        if error:
+            flash(error, "danger")
         else:
             sync_lists()
-            result = analyze_email(raw, ml_model)   # never stored
+            result = analyze_email(raw, ml_model, links)   # never stored
             flash("Email analysed. It was not saved.", "success")
 
     token = None

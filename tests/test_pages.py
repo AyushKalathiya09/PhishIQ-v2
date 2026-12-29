@@ -49,3 +49,12 @@ def test_email_scanner_page(client):  # noqa: F811
     assert client.post("/email-scanner", data={"email_text": "a" * 1_100_000}).status_code == 413
     with web.app.app_context():
         assert web.Scan.query.count() == 0
+
+
+def test_pdf_upload(client):  # noqa: F811
+    from test_email import pdf_bytes
+    client.post("/login", data={"username": "admin", "password": "test-admin-pass"})
+    send = lambda data: client.post("/email-scanner", data={"eml": (io.BytesIO(data), "mail.pdf")},
+                                    content_type="multipart/form-data").data
+    assert b"Fraud score" in send(pdf_bytes("You have won a lottery, pay the processing fee."))
+    assert b"could not be read" in send(b"junk")

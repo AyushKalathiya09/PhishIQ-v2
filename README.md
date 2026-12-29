@@ -80,7 +80,7 @@ This project was developed as a college final-year project, with an emphasis on 
 
 ## Email Fraud Scanner
 
-Paste an email or message, or upload a `.eml` file. It is analysed and not saved.
+Paste an email or message, or upload a `.eml` or `.pdf` file. A PDF usually has no email headers, so the sender checks work best with `.eml`. It is analysed and not saved.
 
 It combines rules with a language model (`email_model.pkl`, TF-IDF and logistic regression). The model adds points only when it is very confident.
 
@@ -157,6 +157,7 @@ PhishIQ/
 ├── ml_model.py             Scanning pipeline and API integrations
 ├── features.py             URL features and brand rules
 ├── email_scanner.py        Email and message fraud checks
+├── pdf_reader.py           Reads emails saved as PDF
 ├── evaluate.py             Detection and false alarm measurement
 ├── static/                 Stylesheet, script, icon and share image
 ├── train.py                Model training

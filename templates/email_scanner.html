@@ -11,7 +11,7 @@
     <h2>Result {{ badge(result.risk) }}</h2>
     <div class="{{ result.risk.split()[0]|lower }}"><div class="meter"><i style="--v:{{ result.score }}%"></i></div></div>
     <p class="muted">Fraud score {{ result.score }} out of 100{% if result.sender %} · From: {{ result.sender }}{% endif %}{% if result.subject %} · Subject: {{ result.subject }}{% endif %}</p>
-    {% if not result.had_headers %}<p class="hint">No email headers found, so the sender could not be checked. Upload the .eml file for a fuller check.</p>{% endif %}
+    {% if not result.had_headers %}<p class="hint">No email headers found, so the sender could not be checked. A .eml file gives a fuller check than pasted text or a PDF.</p>{% endif %}
   </section>
   <div class="two">
     <section class="card"><h2>Warning signs</h2>
@@ -30,7 +30,7 @@
     <div class="field"><label for="email_text">Email or message text</label>
       <textarea id="email_text" name="email_text" rows="10">{{ email_text }}</textarea>
       <p class="hint">Include the headers (From, Subject, Reply-To) if you can.</p></div>
-    <div class="field"><label for="eml">Or upload a file (.eml or .txt, up to 1 MB)</label><input id="eml" type="file" name="eml" accept=".eml,.txt"></div>
+    <div class="field"><label for="eml">Or upload a file (.eml or .txt up to 1 MB, .pdf up to 5 MB)</label><input id="eml" type="file" name="eml" accept=".eml,.txt,.pdf"></div>
     <button class="btn" type="submit">Analyse</button>
     <p class="hint">Links inside the message may be sent to security services to be checked.</p>
   </form>
