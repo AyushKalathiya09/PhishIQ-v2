@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, pdf_button %}
+{% from "_macros.html" import badge, pdf_button, dial %}
 {% block title %}Scan result{% endblock %}
 {% block description %}The risk level for the link you scanned and the reasons behind it.{% endblock %}
 {% block robots %}<meta name="robots" content="noindex">{% endblock %}
@@ -8,10 +8,8 @@
 <div class="page-head"><h1>Scan result</h1></div>
 <div class="stack">
   <section class="card">
-    {{ badge(risk) }}
-    <p class="url" style="margin:12px 0">{{ url }}</p>
-    <div class="{{ level }}"><div class="meter"><i style="--v:{{ confidence }}%"></i></div></div>
-    <p class="muted">Risk score {{ confidence }} out of 100</p>
+    <div class="summary">{{ dial(confidence, risk) }}
+      <div><p>{{ badge(risk) }}</p><p class="url" style="margin:12px 0">{{ url }}</p><p class="muted">Risk score</p></div></div>
   </section>
   <div class="two">
     <section class="card"><h2>What we found</h2><ul class="list">{% for reason in message %}<li>{{ reason }}</li>{% endfor %}</ul></section>

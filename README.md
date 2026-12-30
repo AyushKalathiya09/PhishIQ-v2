@@ -173,6 +173,7 @@ PhishIQ/
 ├── features.py             URL features and brand rules
 ├── email_scanner.py        Email and message fraud checks
 ├── pdf_reader.py           Reads emails saved as PDF
+├── page_check.py           Safe check for fake login forms
 ├── gmail.py                Read-only Gmail connection
 ├── quiz.py                 Questions for the awareness quiz
 ├── train_email.py          Email model training

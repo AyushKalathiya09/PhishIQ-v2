@@ -6,6 +6,7 @@ from datetime import datetime
 import requests
 from dotenv import load_dotenv
 
+from page_check import check_page
 from features import (SHORTENERS, brand_on_free_host, extract_features, is_ip,
                       is_trusted, on_free_host, parse_url, spoofed_brand)
 
@@ -315,7 +316,7 @@ def _known_bad(url):
     return None
 
 
-def predict_url(url: str, model) -> tuple:
+def predict_url(url: str, model, open_page: bool = False) -> tuple:
     """Return (risk, reasons, score). Known-bad lists first, then model + rules."""
     hit = _known_bad(url)
     if hit:
@@ -370,6 +371,15 @@ def predict_url(url: str, model) -> tuple:
         reasons.append("Very new domain (registered < 30 days ago)")
         score = max(score, 60)
 
+    # Only when the user asked about this one link: opening links found in an
+    # email could use up one-time links or tell the sender the mail was read.
+    page_note = None
+    if open_page and not OFFLINE:
+        findings, page_note = check_page(url)
+        for minimum, reason in findings:
+            reasons.append(reason)
+            score = max(score, minimum)
+
     # The real destination of a short link is unknown, so never call it High Risk.
     if registered in SHORTENERS:
         reasons.append("URL shortener - destination is hidden")
@@ -382,4 +392,6 @@ def predict_url(url: str, model) -> tuple:
     elif not reasons:
         reasons.append("The model found this URL similar to known phishing URLs")
 
+    if page_note:
+        reasons.append(page_note)
     return _risk_label(score), reasons, score

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf, badge, pdf_button %}
+{% from "_macros.html" import csrf, badge, pdf_button, dial %}
 {% block title %}Email scanner{% endblock %}
 {% block description %}Paste an email or upload a .eml file to check it for fraud.{% endblock %}
 {% block robots %}<meta name="robots" content="noindex">{% endblock %}
@@ -9,10 +9,8 @@
 <div class="stack">
   {% if result %}
   <section class="card" aria-live="polite">
-    <h2>{{ result.verdict }}</h2>
-    <p style="margin:8px 0">{{ badge(result.risk) }}</p>
-    <div class="{{ result.risk.split()[0]|lower }}"><div class="meter"><i style="--v:{{ result.score }}%"></i></div></div>
-    <p class="muted">Fraud score {{ result.score }} out of 100</p>
+    <div class="summary">{{ dial(result.score, result.risk) }}
+      <div><h2>{{ result.verdict }}</h2><p style="margin:10px 0">{{ badge(result.risk) }}</p><p class="muted">Fraud score</p></div></div>
     {% if not result.had_headers %}<p class="hint">No email headers found, so the sender could not be checked. A .eml file gives a fuller check than pasted text or a PDF.</p>{% endif %}
   </section>
   {% if result.details %}
@@ -33,6 +31,13 @@
       {% else %}<p class="muted">No links found.</p>{% endif %}
     </section>
   </div>
+  {% if result.marked %}
+  <section class="card"><h2>Message with warnings marked</h2>
+    <p class="hint">Marked words matched a warning rule. Hover or tap one to see why. Links are shown as text and cannot be opened.</p>
+    <div class="message">{% for text, why in result.marked %}{% if why %}<mark tabindex="0" title="{{ why }}" data-why="{{ why }}">{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}</div>
+    <p class="hint" id="why" role="status"></p>
+  </section>
+  {% endif %}
   <div class="actions">{{ pdf_button(token) }}</div>
   {% endif %}
   <section class="card"><h2>How to download an email</h2><ul class="list">
@@ -40,12 +45,12 @@
     <li><strong>Outlook:</strong> open the email, click the three dots, then <em>Save as</em> or <em>Download</em>.</li>
     <li>Upload the .eml file below. It holds the sender details that a PDF leaves out.</li>
   </ul></section>
-  <form class="card" method="post" enctype="multipart/form-data" data-busy="Analysing…">
+  <form class="card" method="post" enctype="multipart/form-data" data-busy="Analysing…" data-steps="Reading the email|Checking the sender|Reading the wording|Checking the links|Scoring">
     {{ csrf() }}
     <div class="field"><label for="email_text">Email or message text</label>
       <textarea id="email_text" name="email_text" rows="10">{{ email_text }}</textarea>
       <p class="hint">Include the headers (From, Subject, Reply-To) if you can.</p></div>
-    <div class="field"><label for="eml">Or upload the downloaded email (.eml, .pdf or .txt, up to 5 MB)</label><input id="eml" type="file" name="eml" accept=".eml,.txt,.pdf"></div>
+    <div class="field drop"><label for="eml">Or drop the downloaded email here (.eml, .pdf or .txt, up to 5 MB)</label><input id="eml" type="file" name="eml" accept=".eml,.txt,.pdf"></div>
     <button class="btn" type="submit">Analyse</button>
     <p class="hint">Links inside the message may be sent to security services to be checked.</p>
   </form>

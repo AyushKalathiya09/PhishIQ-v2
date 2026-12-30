@@ -167,9 +167,9 @@ def sync_lists():
     )
 
 
-def check_url(url):
+def check_url(url, open_page=False):
     sync_lists()
-    return predict_url(url, ml_model)
+    return predict_url(url, ml_model, open_page)
 
 
 TIPS = {
@@ -198,7 +198,7 @@ def save_scan(user_id, url, risk, score):
 
 
 def show_result(url):
-    risk, reasons, score = check_url(url)
+    risk, reasons, score = check_url(url, open_page=True)
     save_scan(current_user.id, url, risk, score)
     return render_template('result.html', url=url, risk=risk, message=reasons, score=score,
                            confidence=min(score, 100), tips=TIPS[risk],

@@ -95,3 +95,50 @@ def test_gmail_rejects_a_forged_callback(client, google):  # noqa: F811
 def test_gmail_bad_message_id(client, google):  # noqa: F811
     with pytest.raises(gmail.GmailError):
         gmail.fetch_raw("t", "../../x")
+
+
+def test_page_check_refuses_private_addresses():
+    import page_check
+    for ip in ["127.0.0.1", "10.0.0.5", "192.168.1.1", "169.254.169.254", "0.0.0.0",
+               "::1", "fd00::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "224.0.0.1"]:
+        assert not page_check._public(ip), ip
+    assert page_check._public("8.8.8.8")
+    for url in ["http://127.0.0.1/", "http://localhost/", "http://2130706433/",
+                "file:///etc/passwd", "http://example.com:22/"]:
+        assert page_check.fetch(url) is None, url
+
+
+def test_page_check_follows_redirects_safely(monkeypatch):
+    import page_check
+    monkeypatch.setattr(page_check, "_safe_address", lambda host, port: (_ for _ in ()).throw(ValueError())
+                        if host == "internal" else "8.8.8.8")
+    real = page_check._get
+
+    def hop(url, deadline):
+        if "start" in url:
+            return 302, {"Location": "http://internal/secret"}, b""
+        return real(url, deadline)
+
+    monkeypatch.setattr(page_check, "_get", hop)
+    assert page_check.fetch("http://start.example/") is None
+
+
+def test_page_check_finds_fake_logins():
+    from page_check import inspect
+    fake = ('<title>PayPal - Log in</title><form action="https://collector.xyz/x">'
+            '<input type="password" name="p"></form>')
+    found = inspect("https://some-site.top/login", fake)
+    assert len(found) == 2 and {score for score, _ in found} == {80}
+    normal = '<title>My blog</title><form action="/login"><input type="password"></form>'
+    assert inspect("https://myblog.com/login", normal) == []
+    assert inspect("https://news.com/a", "<title>PayPal raises fees</title><p>text</p>") == []
+
+
+def test_result_pages_show_dial_and_marks(client):  # noqa: F811
+    login(client)
+    html = client.post("/submit", data={"url": "http://paypa1-secure-login.xyz/verify"}).get_data(as_text=True)
+    assert 'class="dial high"' in html
+    html = client.post("/email-scanner", data={"email_text":
+        "Dear customer, verify your password now <script>x</script> at http://192.168.4.4/login"}).get_data(as_text=True)
+    assert 'data-why="Asks for a password' in html and 'data-why="Risky link"' in html
+    assert "<script>x" not in html

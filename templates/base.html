@@ -32,9 +32,15 @@
     <a class="logo" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='favicon.svg') }}" alt="" width="28" height="28"><span>Phish<span class="accent">IQ</span></span></a>
     <nav class="nav" id="nav" aria-label="Main">
       {% if current_user.is_authenticated %}
-        {{ link('dashboard', 'URL scanner') }}
-        {{ link('email_scanner', 'Email') }}
-        {{ link('qr_scanner', 'QR') }}
+        <details class="group{% if request.endpoint in ['dashboard', 'email_scanner', 'qr_scanner', 'gmail_inbox'] %} current{% endif %}">
+          <summary>Scan</summary>
+          <div>
+            {{ link('dashboard', 'URL') }}
+            {{ link('email_scanner', 'Email') }}
+            {{ link('qr_scanner', 'QR code') }}
+            {{ link('gmail_inbox', 'Gmail') }}
+          </div>
+        </details>
         {{ link('database', 'History') }}
         {{ link('report', 'Report') }}
         {{ link('quiz', 'Quiz') }}

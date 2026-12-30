@@ -186,3 +186,42 @@ tbody th[scope="row"] { text-transform: none; letter-spacing: 0; width: 180px; }
 .bar.high i, .bar.medium i, .bar.low i { background: currentColor; }
 .narrow-quiz { max-width: 720px; margin: 0 auto; }
 .verdict { margin-top: 12px; font-weight: 700; }
+
+/* score dial */
+.summary { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; }
+.summary > div:last-child { flex: 1 1 220px; }
+.dial { position: relative; width: 140px; height: 140px; flex: none; display: grid; place-content: center; text-align: center; }
+.dial svg { position: absolute; inset: 0; transform: rotate(-90deg); fill: none; stroke-width: 10; }
+.dial .track { stroke: var(--surface-2); }
+.dial .value { stroke: currentColor; stroke-linecap: round; animation: dial 1s ease-out; }
+.dial b { font-size: 2.2rem; line-height: 1; color: var(--text); }
+.dial span { font-size: .75rem; color: var(--muted); }
+@keyframes dial { from { stroke-dasharray: 0 100; } }
+
+/* scanning steps */
+.steps { list-style: none; margin-top: 16px; display: grid; gap: 8px; color: var(--muted); }
+.steps li::before { content: "○"; display: inline-block; width: 26px; }
+.steps .done::before { content: "✓"; color: var(--ok); }
+.steps .now { color: var(--text); }
+.steps .now::before { content: "◔"; color: var(--brand); animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* file drop box and marked message */
+.drop { border: 2px dashed var(--line); border-radius: var(--radius); padding: 16px; transition: border-color .15s, background .15s; }
+.drop.over { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 10%, transparent); }
+.message { white-space: pre-wrap; margin-top: 12px; max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.message mark { cursor: help; }
+
+/* "Scan" menu */
+.group { position: relative; }
+.group summary { list-style: none; font-weight: 400; padding: 8px 12px; border-radius: 8px; color: var(--muted); }
+.group summary::-webkit-details-marker { display: none; }
+.group summary::after { content: " ▾"; }
+.group summary:hover, .group.current summary, .group[open] summary { color: var(--text); background: var(--surface-2); }
+.group > div { position: absolute; top: calc(100% + 6px); left: 0; min-width: 160px; display: grid; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+@media (max-width: 1000px) { .js .group > div { position: static; border: 0; background: none; padding: 0 0 0 16px; } }
+
+.grid.five { grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 800px) { .grid.five { grid-template-columns: repeat(2, 1fr); } .grid.five > :last-child { grid-column: 1 / -1; } }
+
+.card > h2 + table { margin-top: 12px; }

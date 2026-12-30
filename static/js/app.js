@@ -33,6 +33,46 @@
   }));
   addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
+  // "Scan" menu closes on Escape or a click elsewhere
+  const group = $('.group');
+  document.addEventListener('click', (e) => { if (group && !group.contains(e.target)) group.open = false; });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && group) group.open = false; });
+
+  // what is being checked, shown while the server works (not live progress)
+  $$('form[data-steps]').forEach((f) => f.addEventListener('submit', () => {
+    const list = document.createElement('ol');
+    list.className = 'steps';
+    list.setAttribute('aria-label', 'Checking');
+    f.dataset.steps.split('|').forEach((name) => list.append(Object.assign(document.createElement('li'), { textContent: name })));
+    f.append(list);
+    let i = 0;
+    list.children[0].className = 'now';
+    setInterval(() => {
+      if (i >= list.children.length - 1) return;
+      list.children[i].className = 'done';
+      list.children[++i].className = 'now';
+    }, 600);
+    list.scrollIntoView({ block: 'nearest' });
+  }));
+
+  // drag a file onto the upload box
+  const drops = $$('.drop');
+  if (drops.length) {
+    ['dragover', 'drop'].forEach((t) => addEventListener(t, (e) => e.preventDefault()));
+    drops.forEach((zone) => {
+      const input = zone.querySelector('input[type="file"]');
+      ['dragenter', 'dragover'].forEach((t) => zone.addEventListener(t, () => zone.classList.add('over')));
+      zone.addEventListener('dragleave', (e) => { if (!zone.contains(e.relatedTarget)) zone.classList.remove('over'); });
+      zone.addEventListener('drop', (e) => {
+        zone.classList.remove('over');
+        if (e.dataTransfer.files.length) input.files = e.dataTransfer.files;
+      });
+    });
+  }
+
+  // say why a word in the message is marked
+  $$('mark[data-why]').forEach((m) => ['click', 'focus'].forEach((t) => m.addEventListener(t, () => { $('#why').textContent = m.dataset.why; })));
+
   // show / hide password
   $$('[data-show]').forEach((b) => b.addEventListener('click', () => {
     const input = document.getElementById(b.dataset.show);

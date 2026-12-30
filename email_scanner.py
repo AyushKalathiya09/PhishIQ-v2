@@ -236,6 +236,25 @@ def _pdf_details(text):
     return name, address, to[:300], subject[:300]
 
 
+def _highlight(text, risky_links):
+    """Split the message into (text, warning or None) pieces for marking."""
+    text = re.sub(r'\n\s*\n\s*', '\n\n', text).strip()[:6000]
+    spans = []
+    for _, label, pattern in LANGUAGE_RULES:
+        spans += [(m.start(), m.end(), label) for m in re.finditer(pattern, text, re.I)]
+    for found in URL_RE.finditer(text):
+        link = found.group().rstrip('.,;:!?')
+        if (link if '://' in link else 'http://' + link) in risky_links:
+            spans.append((found.start(), found.start() + len(link), "Risky link"))
+    pieces, end = [], 0
+    for start, stop, label in sorted(spans):
+        if start >= end:
+            pieces += [(text[end:start], None), (text[start:stop], label)]
+            end = stop
+    pieces.append((text[end:], None))
+    return [piece for piece in pieces if piece[0]]
+
+
 def _check_attachments(names, add):
     for name in names:
         parts = name.lower().split('.')
@@ -339,7 +358,11 @@ def analyze_email(raw, model, extra_links=(), from_pdf=False):
     verdict = {"High Risk": "Likely phishing - do not trust this email",
                "Medium Risk": "Suspicious - check before you act",
                "Low Risk": "No phishing signs found"}[risk]
-    return {'verdict': verdict, 'details': details, 'risk': risk, 'score': score, 'sender': sender, 'subject': subject,
+    shown_body = body.strip() or ' '.join(' '.join(parser.text).split())
+    marked = _highlight(f"{subject}\n\n{shown_body}" if subject else shown_body,
+                        {link['url'] for link in links if link['risk'] != "Low Risk"})
+
+    return {'marked': marked, 'verdict': verdict, 'details': details, 'risk': risk, 'score': score, 'sender': sender, 'subject': subject,
             'findings': sorted(findings, key=lambda f: -f['points']),
             'links': links, 'attachments': attachments,
             'had_headers': message is not None}
