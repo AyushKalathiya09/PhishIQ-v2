@@ -279,7 +279,7 @@ def set_community_lists(approved_urls, safe_hosts):
 
 # ===================== PREDICT =====================
 
-HIGH, MEDIUM = 75, 40
+HIGH, MEDIUM = 75, 50
 
 
 def _risk_label(score):

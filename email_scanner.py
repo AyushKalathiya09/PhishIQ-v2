@@ -350,7 +350,7 @@ def analyze_email(raw, model, extra_links=(), from_pdf=False):
     worst = max((link['score'] for link in links), default=0)
     if worst >= 75:
         add(40, "Contains a high risk link")
-    elif worst >= 40:
+    elif worst >= 50:
         add(15, "Contains a suspicious link")
 
     score = min(total, 100)

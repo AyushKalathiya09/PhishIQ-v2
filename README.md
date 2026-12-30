@@ -117,13 +117,13 @@ It checks the sender (fake display name, different reply domain, failed SPF/DKIM
 
 ## How Well Does It Detect?
 
-Whole scanner (model and rules, with blacklists and APIs switched off), measured on 29 December 2026:
+Whole scanner (model and rules, with blacklists and APIs switched off), measured on 30 December 2026. The Medium Risk line (a score of 50) was chosen with the safe lists below in view, so expect slightly more false alarms in real use:
 
 | Test | Flagged as Medium or High |
 |------|---------------------------|
-| Phishing links from the OpenPhish feed, held out half (150) | 77% |
-| Popular website homepages, Tranco top 100k (5,000) | 3.1% false alarms |
-| Ordinary inner pages from unseen domains (5,000) | 10.3% false alarms |
+| Phishing links from the OpenPhish feed, held out half (150) | 76% |
+| Popular website homepages, Tranco top 100k (5,000) | 1.8% false alarms |
+| Ordinary inner pages from unseen domains (5,000) | 4.3% false alarms |
 
 The model alone is weak (29% recall, ROC-AUC 0.76 on unseen domains). Much of today's detection comes from rules, such as the one for free hosting platforms, so every page on those platforms is at least Medium Risk. The feed is a small sample from one day. "Low Risk" is not proof that a link is safe.
 
