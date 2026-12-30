@@ -1,5 +1,6 @@
 """Quiz, admin charts and Gmail scanning (Google is faked, nothing is sent)."""
 import base64
+from qr_scanner import upi_details
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -201,3 +202,24 @@ def test_sign_in_pages_keep_typed_name_but_never_the_password(client):  # noqa: 
                        follow_redirects=True).get_data(as_text=True)
     assert 'value="admin"' in page and "wrong-pass" not in page
     assert 'value="admin"' not in client.get("/login").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("raw", ['From: "\n\nhi', "From: a@[\n\nhi", "Reply-To: a@[\nFrom: b@c.com\n\nhi",
+                                 "From: ],:;<?b??=\n\nhi", "From: a@b.com\nContent-Type: =[%?b?\n ,;boundary*\n\nhi"])
+def test_broken_email_headers_do_not_crash(client, raw):  # noqa: F811
+    client.post("/login", data={"username": "admin", "password": "test-admin-pass"})
+    assert client.post("/email-scanner", data={"email_text": raw}).status_code == 200
+
+
+def test_bad_input_is_handled(client):  # noqa: F811
+    for target in ("http://[", "/\\evil.example", "/\t/evil.example"):
+        reply = client.post("/login", data={"username": "nobody", "password": "x", "next": target})
+        assert reply.status_code == 302 and "evil" not in reply.headers["Location"]
+    reply = client.post("/register", data={"username": "a" * 151, "email": "a@b.com",
+                        "password": "secret-one", "confirm_password": "secret-one"}, follow_redirects=True)
+    assert "at most 150" in reply.get_data(as_text=True)
+    assert client.post("/contact", data={"name": "a\x00", "email": "a@b.com", "message": "m"}).status_code == 400
+    client.post("/login", data={"username": "admin", "password": "test-admin-pass"})
+    assert client.get("/database?page=99").status_code == 302
+    assert client.get("/database?page=-1").status_code == 200
+    assert upi_details("upi://[") is None

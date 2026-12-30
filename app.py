@@ -139,8 +139,14 @@ EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 
 def is_safe_url(target):
     """Return True only if target is a relative URL on this host."""
-    ref_url = urlparse(request.host_url)
-    test_url = urlparse(urljoin(request.host_url, target))
+    # Browsers read "\\" as "/" and drop tabs and newlines, so neither is allowed.
+    if '\\' in target or any(ord(c) < 32 for c in target):
+        return False
+    try:
+        ref_url = urlparse(request.host_url)
+        test_url = urlparse(urljoin(request.host_url, target))
+    except ValueError:
+        return False
     return (
         test_url.scheme in ('http', 'https')
         and ref_url.netloc == test_url.netloc
@@ -148,9 +154,10 @@ def is_safe_url(target):
 
 
 def is_valid_scan_url(url):
-    if not url or len(url) > 500:
+    if not url or len(url) > 500 or any(ord(c) < 32 for c in url):
         return False
     try:
+        url.encode()
         parsed = urlparse(url)
         parsed.port   # raises ValueError for a bad port
     except ValueError:
@@ -234,6 +241,7 @@ def _ensure_user(username, role, password):
 
     # A configured password always wins, so it can be set or changed later.
     if password:
+        user.role = role
         if not check_password_hash(user.password, password):
             user.password = generate_password_hash(password)
     elif check_password_hash(user.password, OLD_DEFAULT_PASSWORDS[username]):
@@ -279,6 +287,14 @@ def error_page(error):
 for _code in ERROR_PAGES:
     app.register_error_handler(_code, error_page)
 app.register_error_handler(CSRFError, error_page)
+
+
+@app.before_request
+def reject_null_bytes():
+    """PostgreSQL cannot store them, and no real form sends them."""
+    fields = [*request.args.items(multi=True), *request.form.items(multi=True)]
+    if any('\x00' in value for name, value in fields if name != 'email_text'):
+        abort(400)
 
 
 # ===================== SEO =====================
@@ -375,8 +391,16 @@ def register():
             flash("All fields are required.", "danger")
             return redirect(url_for('register'))
 
+        if len(username) > 150 or len(email) > 150:
+            flash("Username and email must be at most 150 characters.", "danger")
+            return redirect(url_for('register'))
+
         if not EMAIL_RE.match(email):
             flash("Please enter a valid email address.", "danger")
+            return redirect(url_for('register'))
+
+        if username.lower() in OLD_DEFAULT_PASSWORDS:   # reserved: admin, demo
+            flash("That username is reserved. Please choose another.", "danger")
             return redirect(url_for('register'))
 
         if password != confirm_password:
@@ -571,7 +595,7 @@ def gmail_connect():
 def gmail_callback():
     state, verifier = session.pop('gmail_state', None), session.pop('gmail_verifier', None)
     code = request.args.get('code')
-    if not state or not secrets.compare_digest(request.args.get('state', ''), state):
+    if not state or not secrets.compare_digest(request.args.get('state', '').encode(), state.encode()):
         flash("The Google sign-in expired. Please try again.", "danger")
     elif not code:
         flash("Gmail was not connected.", "danger")
@@ -652,7 +676,7 @@ def database():
         user_filter = ""
  
     if search:
-        query = query.filter(Scan.url.ilike(f"%{search}%"))
+        query = query.filter(Scan.url.icontains(search, autoescape=True))   # % and _ are literal
  
     if risk_filter:
         query = query.filter(Scan.risk == risk_filter)
@@ -660,7 +684,10 @@ def database():
     if user_filter and current_user.role == "admin":
         query = query.join(User).filter(User.username == user_filter)
  
-    scans = query.order_by(Scan.id.desc()).paginate(page=page, per_page=10)
+    scans = query.order_by(Scan.id.desc()).paginate(page=page, per_page=10, error_out=False)
+    if page > 1 and not scans.items:     # past the end, for example after clearing scans
+        return redirect(url_for('database', page=max(scans.pages, 1), search=search,
+                                risk=risk_filter, user=user_filter))
  
     users = User.query.all() if current_user.role == "admin" else []
  
@@ -750,6 +777,10 @@ def contact():
 
         if not name or not email or not message:
             flash("All fields are required.", "danger")
+            return redirect(url_for('contact'))
+
+        if len(name) > 150 or len(email) > 150 or len(message) > 5000:
+            flash("Name and email can be 150 characters, the message 5000.", "danger")
             return redirect(url_for('contact'))
 
         if not EMAIL_RE.match(email):

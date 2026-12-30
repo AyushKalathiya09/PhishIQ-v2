@@ -8,6 +8,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from email import message_from_bytes, message_from_string, policy
 from email.message import EmailMessage
+from email.policy import EmailPolicy
 from email.utils import getaddresses, parseaddr
 from html.parser import HTMLParser
 from pathlib import Path
@@ -84,6 +85,19 @@ DANGEROUS_EXT = {'exe', 'scr', 'bat', 'cmd', 'js', 'vbs', 'jar', 'msi', 'apk',
 RISKY_EXT = {'zip', 'rar', '7z', 'html', 'htm', 'svg', 'docm', 'xlsm', 'pptm'}
 
 
+class _Lenient(EmailPolicy):
+    """Python's header parser crashes on some broken headers; keep those as plain text."""
+
+    def header_fetch_parse(self, name, value):
+        try:
+            return super().header_fetch_parse(name, value)
+        except Exception:
+            return ' '.join(str(value).split()).encode('utf-8', 'replace').decode()
+
+
+LENIENT = _Lenient()
+
+
 class _LinkParser(HTMLParser):
     """Collect visible text and (href, link text) pairs from an HTML body."""
 
@@ -114,7 +128,10 @@ class _LinkParser(HTMLParser):
 
 def _domain(address):
     host = address.rpartition('@')[2].strip().strip('>').lower()
-    return parse_url(host)[3] if host else ''
+    try:
+        return parse_url(host)[3] if host else ''
+    except ValueError:
+        return ''
 
 
 def _parse(raw):
@@ -130,8 +147,8 @@ def _parse(raw):
     if not looks_like_email:
         return None, text
     if isinstance(raw, bytes):
-        return message_from_bytes(raw.removeprefix(b'\xef\xbb\xbf').lstrip(), policy=policy.default), ''
-    return message_from_string(text.lstrip(), policy=policy.default), ''
+        return message_from_bytes(raw.removeprefix(b'\xef\xbb\xbf').lstrip(), policy=LENIENT), ''
+    return message_from_string(text.lstrip(), policy=LENIENT), ''
 
 
 def _bodies_and_attachments(message):

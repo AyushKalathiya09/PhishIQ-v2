@@ -33,6 +33,9 @@ def upi_details(text):
     """Payee details of a UPI payment code, or None."""
     if not text.lower().startswith('upi://'):
         return None
-    query = parse_qs(urlparse(text).query)
+    try:
+        query = parse_qs(urlparse(text).query)
+    except ValueError:
+        return None
     first = lambda key: query.get(key, [''])[0][:100]
     return {'payee_id': first('pa'), 'name': first('pn'), 'amount': first('am')}
