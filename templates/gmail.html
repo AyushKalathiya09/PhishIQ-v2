@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block title %}Gmail scanner{% endblock %}
+{% block description %}Connect Gmail with read-only access and check a message for phishing.{% endblock %}
+{% block robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Gmail scanner</h1><p class="muted">Read-only. PhishIQ cannot send, change or delete your mail, and does not save it.</p></div>
+<div class="stack">
+  {% if not configured %}
+  <section class="card"><h2>Not set up yet</h2>
+    <p>The site owner needs to add a Google client ID and secret. The redirect address to register is:</p>
+    <p class="url">{{ redirect_uri }}</p>
+    <p class="hint">Until then, download the email and use the <a href="{{ url_for('email_scanner') }}">email scanner</a>.</p></section>
+  {% elif not connected %}
+  <form class="card" method="post" action="{{ url_for('gmail_connect') }}">{{ csrf() }}
+    <p style="margin-bottom:14px">Sign in with Google and allow reading mail. The connection lasts up to 1 hour.</p>
+    <button class="btn" type="submit">Connect Gmail</button></form>
+  {% else %}
+  <div class="actions">
+    <a class="btn {{ 'ghost' if folder != 'inbox' }}" href="{{ url_for('gmail_inbox') }}">Inbox</a>
+    <a class="btn {{ 'ghost' if folder != 'spam' }}" href="{{ url_for('gmail_inbox', folder='spam') }}">Spam</a>
+    <form method="post" action="{{ url_for('gmail_disconnect') }}">{{ csrf() }}<button class="btn ghost" type="submit">Disconnect</button></form>
+  </div>
+  <section class="card">
+    {% if messages %}
+    <table><thead><tr><th>From</th><th>Subject</th><th>Date</th><th>Action</th></tr></thead><tbody>
+    {% for m in messages %}<tr>
+      <td data-label="From">{{ m.sender }}</td><td data-label="Subject">{{ m.subject }}</td><td data-label="Date">{{ m.date }}</td>
+      <td data-label="Action"><form method="post" action="{{ url_for('gmail_scan', message_id=m.id) }}">{{ csrf() }}<button class="btn small" type="submit">Scan</button></form></td>
+    </tr>{% endfor %}
+    </tbody></table>
+    {% else %}<p class="muted">No messages in this folder.</p>{% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

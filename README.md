@@ -86,10 +86,10 @@ It combines rules with a language model (`email_model.pkl`, TF-IDF and logistic 
 
 | Model test (threshold 0.9) | Bad mail caught | False alarms |
 |------|------|------|
-| Held out mail from the training sources | 96% | under 0.1% |
-| SpamAssasin, a source it never saw | 11% | 0.1% |
+| Held out mail from the training sources | 93% | 0.2% |
+| SpamAssasin, a source it was not trained on | 78% | 0.7% |
 
-The first row is optimistic, because the model learns the habits of each source. The second is closer to real use. Retrain with `python train_email.py data` using the "Phishing Email Curated Datasets" (Champa et al., zenodo.org/records/8339691, CC BY 4.0).
+The first row is optimistic, because the model learns the habits of each source. The second is closer to real use, though it is older mail, and settings were chosen with its score in view, so expect less on today's scams. "Bad mail" includes ordinary spam as well as phishing. Retrain with `python train_email.py data` using the "Phishing Email Curated Datasets" (Champa et al., zenodo.org/records/8339691, CC BY 4.0).
 
 It checks the sender (fake display name, different reply domain, failed SPF/DKIM/DMARC), the wording (urgency, threats, password or OTP requests, prizes, payments), links (including text that hides a different destination) and risky attachments. It can miss well written fraud and can flag genuine mail.
 
@@ -101,6 +101,9 @@ It checks the sender (fake display name, different reply domain, failed SPF/DKIM
 - **Safe sites:** the admin can list hosts that rules and the model should not flag.
 - **QR scanner:** checks the link in a QR picture, and shows who a UPI code pays.
 - **PDF report:** download any scan result.
+- **Awareness quiz** at `/quiz`: ten made-up messages, "phishing or safe?".
+- **Admin charts:** scans per day, risk levels and the most common high risk domains.
+- **Gmail scanning:** list the inbox or spam folder and scan a message (needs the setup below).
 - **Accounts:** change password, reset link (by email or from the admin), delete your history.
 - **Privacy page** at `/privacy`.
 
@@ -131,6 +134,18 @@ python evaluate.py data/openphish.txt data/tranco.zip path/to/malicious_phish.cs
 
 ---
 
+## Gmail Scanning Setup (optional)
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the **Gmail API**.
+2. Set up the OAuth consent screen as **External**, keep it in **Testing**, and add your Gmail address as a test user.
+3. Add the scope `https://www.googleapis.com/auth/gmail.readonly`.
+4. Create an **OAuth client ID** of type **Web application**. Add the redirect address `http://127.0.0.1:5000/gmail/callback` (and `https://your-site/gmail/callback` when deployed, with `SITE_URL` set).
+5. Put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in your `.env` file and restart.
+
+Testing mode works only for the test users you add. Opening it to everyone needs Google's verification, because reading mail is a restricted permission. The access key is held in memory, so keep one Gunicorn worker.
+
+---
+
 ## Technology Stack
 
 | Layer              | Technology                                           |
@@ -158,6 +173,9 @@ PhishIQ/
 ├── features.py             URL features and brand rules
 ├── email_scanner.py        Email and message fraud checks
 ├── pdf_reader.py           Reads emails saved as PDF
+├── gmail.py                Read-only Gmail connection
+├── quiz.py                 Questions for the awareness quiz
+├── train_email.py          Email model training
 ├── evaluate.py             Detection and false alarm measurement
 ├── static/                 Stylesheet, script, icon and share image
 ├── train.py                Model training

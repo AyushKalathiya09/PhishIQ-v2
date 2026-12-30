@@ -19,7 +19,8 @@ from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import make_pipeline
 
-TRAIN = ['CEAS_08.csv', 'Nazario_5.csv', 'Nigerian_5.csv']
+TRAIN = ['CEAS_08.csv', 'Nazario_5.csv', 'Nigerian_5.csv', 'Enron.csv', 'Ling.csv',
+         'TREC_06.csv', 'TREC_07.csv']
 UNSEEN = 'SpamAssasin.csv'
 SEED = 42
 
@@ -29,7 +30,8 @@ def load(path):
     df = pd.read_csv(path, usecols=['subject', 'body', 'label'], engine='python',
                      on_bad_lines='skip')
     df['text'] = (df['subject'].fillna('') + '\n' + df['body'].fillna('')).str[:20_000]
-    df = df[df['label'].astype(str).isin(['0', '1'])]
+    df = df.assign(label=pd.to_numeric(df['label'], errors='coerce'))  # some files store 1.0
+    df = df[df['label'].isin([0, 1])]
     return df.assign(label=df['label'].astype(int))[['text', 'label']]
 
 

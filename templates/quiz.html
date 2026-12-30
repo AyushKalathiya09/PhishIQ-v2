@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Phishing awareness quiz{% endblock %}
+{% block description %}Ten short messages. Can you tell which are phishing and which are safe?{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Phishing or safe?</h1><p class="muted">{{ questions|length }} made-up messages. Choose an answer to see why.</p></div>
+<div class="stack narrow-quiz">
+  {% for q in questions %}
+  <article class="card question" data-answer="{{ 'phishing' if q.phishing else 'safe' }}">
+    <p class="muted">{{ loop.index }}. From: <span class="url">{{ q.sender }}</span></p>
+    <h2>{{ q.subject }}</h2>
+    <p style="margin:8px 0 14px">{{ q.body }}</p>
+    <div class="actions choices">
+      <button class="btn ghost" type="button" data-choice="phishing">Phishing</button>
+      <button class="btn ghost" type="button" data-choice="safe">Safe</button>
+    </div>
+    <p class="verdict" role="status" hidden></p>
+    <p class="why" hidden>{{ q.why }}</p>
+    <noscript><details><summary>Show answer</summary><p>{{ 'Phishing' if q.phishing else 'Safe' }}: {{ q.why }}</p></details></noscript>
+  </article>
+  {% endfor %}
+  <section class="card cta"><h2 id="score" role="status">Answer the questions to see your score</h2>
+    <div class="actions"><button class="btn" type="button" id="restart">Start again</button></div></section>
+</div>
+{% endblock %}

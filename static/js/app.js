@@ -41,6 +41,24 @@
     b.textContent = hidden ? 'Hide' : 'Show';
   }));
 
+  // awareness quiz
+  const questions = $$('.question');
+  if (questions.length) {
+    let answered = 0, right = 0;
+    questions.forEach((q) => q.querySelectorAll('[data-choice]').forEach((button) => button.addEventListener('click', () => {
+      const correct = button.dataset.choice === q.dataset.answer;
+      answered += 1;
+      right += correct;
+      q.querySelectorAll('[data-choice]').forEach((b) => { b.disabled = true; });
+      const verdict = q.querySelector('.verdict');
+      verdict.textContent = correct ? '✓ Correct' : `✗ Not quite. This one is ${q.dataset.answer}.`;
+      verdict.className = `verdict ${correct ? 'low' : 'high'}`;
+      verdict.hidden = q.querySelector('.why').hidden = false;
+      $('#score').textContent = `Score: ${right} of ${answered} answered (${questions.length} questions)`;
+    })));
+    $('#restart').addEventListener('click', () => { scrollTo(0, 0); location.reload(); });
+  }
+
   // reveal on scroll
   const seen = new IntersectionObserver((entries) => entries.forEach((e) => {
     if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); }

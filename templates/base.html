@@ -37,11 +37,13 @@
         {{ link('qr_scanner', 'QR') }}
         {{ link('database', 'History') }}
         {{ link('report', 'Report') }}
+        {{ link('quiz', 'Quiz') }}
         {% if current_user.role == "admin" %}{{ link('admin', 'Admin') }}{% endif %}
         {{ link('account', 'Account') }}
         {{ link('logout', 'Log out') }}
       {% else %}
         {{ link('home', 'Home') }}
+        {{ link('quiz', 'Quiz') }}
         {{ link('contact', 'Contact') }}
         {{ link('login', 'Log in') }}
         {{ link('register', 'Sign up') }}
@@ -79,6 +81,7 @@
       <a href="{{ url_for('home') }}">Home</a>
       <a href="{{ url_for('contact') }}">Contact</a>
       <a href="{{ url_for('privacy') }}">Privacy</a>
+      <a href="{{ url_for('quiz') }}">Quiz</a>
       <a href="{{ url_for('report') }}">Report a URL</a>
       <a href="mailto:ayushkalathiya9106@gmail.com">Email us</a>
       <a href="https://github.com/AyushKalathiya09/PhishIQ" rel="noopener">GitHub</a>

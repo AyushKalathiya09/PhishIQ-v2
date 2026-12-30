@@ -4,6 +4,7 @@ import ssl
 from functools import wraps
 import secrets
 import smtplib
+from collections import Counter
 from email.message import EmailMessage
 from datetime import datetime, date, timedelta, timezone
 
@@ -30,6 +31,8 @@ from features import parse_url
 from ml_model import set_community_lists
 from pdf_report import build_pdf
 from pdf_reader import read_pdf
+import gmail
+from quiz import QUESTIONS
 from qr_scanner import read_qr, upi_details
 from train import train_model
 
@@ -282,7 +285,7 @@ app.register_error_handler(CSRFError, error_page)
 
 # Set SITE_URL to your own domain once you have one.
 SITE_URL = os.environ.get("SITE_URL", "").rstrip("/")
-PUBLIC_PAGES = ["home", "privacy", "contact", "register", "login"]
+PUBLIC_PAGES = ["home", "quiz", "privacy", "contact", "register", "login"]
 
 
 def site_url():
@@ -497,6 +500,10 @@ def email_scanner():
             result = analyze_email(raw, ml_model, links, name.endswith('.pdf'))   # never stored
             flash("Email analysed. It was not saved.", "success")
 
+    return show_email(result, text)
+
+
+def show_email(result, text=''):
     token = None
     if result:
         token = pdf_token(f"Email: {result['subject'] or '(pasted message)'}", result['risk'],
@@ -505,6 +512,86 @@ def email_scanner():
                           + [f['text'] for f in result['findings']]
                           + [f"{link['risk']}: {link['url']}" for link in result['links']])
     return render_template('email_scanner.html', result=result, email_text=text, token=token)
+
+
+# ===================== GMAIL =====================
+
+def gmail_redirect_uri():
+    return site_url() + url_for('gmail_callback')
+
+
+@app.route('/gmail')
+@login_required
+@limiter.limit("20 per minute")
+def gmail_inbox():
+    folder = 'spam' if request.args.get('folder') == 'spam' else 'inbox'
+    token, messages = gmail.connected(current_user.id), []
+    if token:
+        try:
+            messages = gmail.list_messages(token, folder)
+        except gmail.GmailError as error:
+            flash(str(error), "danger")
+    return render_template('gmail.html', configured=gmail.configured(), connected=bool(token),
+                           messages=messages, folder=folder, redirect_uri=gmail_redirect_uri())
+
+
+@app.route('/gmail/connect', methods=['POST'])
+@login_required
+def gmail_connect():
+    if not gmail.configured():
+        abort(404)
+    url, session['gmail_state'], session['gmail_verifier'] = gmail.start_sign_in(gmail_redirect_uri())
+    return redirect(url)
+
+
+@app.route('/gmail/callback')
+@login_required
+def gmail_callback():
+    state, verifier = session.pop('gmail_state', None), session.pop('gmail_verifier', None)
+    code = request.args.get('code')
+    if not state or not secrets.compare_digest(request.args.get('state', ''), state):
+        flash("The Google sign-in expired. Please try again.", "danger")
+    elif not code:
+        flash("Gmail was not connected.", "danger")
+    else:
+        try:
+            gmail.finish_sign_in(current_user.id, code, verifier, gmail_redirect_uri())
+            flash("Gmail connected for up to 1 hour.", "success")
+        except gmail.GmailError as error:
+            flash(str(error), "danger")
+    return redirect(url_for('gmail_inbox'))
+
+
+@app.route('/gmail/scan/<message_id>', methods=['POST'])
+@login_required
+@limiter.limit("10 per minute")
+def gmail_scan(message_id):
+    token = gmail.connected(current_user.id)
+    if not token:
+        flash("Connect Gmail again to continue.", "danger")
+        return redirect(url_for('gmail_inbox'))
+    try:
+        raw = gmail.fetch_raw(token, message_id)
+    except gmail.GmailError as error:
+        flash(str(error), "danger")
+        return redirect(url_for('gmail_inbox'))
+    sync_lists()
+    result = analyze_email(raw, ml_model)   # never stored
+    flash("Email analysed. It was not saved.", "success")
+    return show_email(result)
+
+
+@app.route('/gmail/disconnect', methods=['POST'])
+@login_required
+def gmail_disconnect():
+    gmail.disconnect(current_user.id)
+    flash("Gmail disconnected.", "success")
+    return redirect(url_for('gmail_inbox'))
+
+
+@app.route('/quiz')
+def quiz():
+    return render_template('quiz.html', questions=QUESTIONS)
 
 
 @app.route('/report', methods=['GET', 'POST'])
@@ -583,7 +670,23 @@ def admin():
     high_risk_urls = Scan.query.filter_by(risk="High Risk")\
         .order_by(Scan.id.desc()).limit(10).all()
  
+    today = get_ist_time().date()
+    days = [today - timedelta(days=n) for n in range(13, -1, -1)]
+    since = datetime.combine(days[0], datetime.min.time())
+    per_day = Counter(s.time.date() for s in Scan.query.filter(Scan.time >= since) if s.time)
+
+    domains = Counter()
+    for scan in Scan.query.filter_by(risk="High Risk").order_by(Scan.id.desc()).limit(2000):
+        try:
+            domain = parse_url(scan.url)[3]
+        except ValueError:
+            continue
+        if domain:
+            domains[domain] += 1
+
     return render_template('admin.html',
+                           daily=[(day.strftime('%d %b'), per_day[day]) for day in days],
+                           top_domains=domains.most_common(8),
                            total_users=total_users,
                            total_scans=total_scans,
                            high_risk_count=high_risk_count,
@@ -681,6 +784,7 @@ def delete_message(msg_id):
 @app.route('/logout')
 @login_required
 def logout():
+    gmail.disconnect(current_user.id)
     logout_user()
     session.clear()
     return redirect(url_for('login'))

@@ -19,6 +19,33 @@
     <div class="card stat"><b class="medium">{{ medium_risk_count }}</b><span class="muted">medium risk</span></div>
     <div class="card stat"><b class="low">{{ low_risk_count }}</b><span class="muted">low risk</span></div>
   </div>
+  <div class="two">
+    <section class="card">
+      <h2>Scans per day</h2><p class="hint">Last 14 days</p>
+      {% set peak = daily|map(attribute=1)|max %}
+      <div class="columns" role="img" aria-label="Scans per day for the last 14 days. The table below has the numbers.">
+        {% for day, count in daily %}<div class="column" data-tip="{{ day }}: {{ count }}" tabindex="0"><i style="height:{{ (100 * count / peak) if peak else 0 }}%"></i></div>{% endfor %}
+      </div>
+      <div class="axis"><span>{{ daily[0][0] }}</span><span>Peak {{ peak }}</span><span>{{ daily[-1][0] }}</span></div>
+      <details><summary>Show as table</summary><table><thead><tr><th>Day</th><th>Scans</th></tr></thead><tbody>
+        {% for day, count in daily %}<tr><td data-label="Day">{{ day }}</td><td data-label="Scans">{{ count }}</td></tr>{% endfor %}
+      </tbody></table></details>
+    </section>
+    <section class="card">
+      <h2>Risk levels</h2><p class="hint">All scans</p>
+      {% set rows = [("High risk", high_risk_count, "high"), ("Medium risk", medium_risk_count, "medium"), ("Low risk", low_risk_count, "low")] %}
+      {% set total = high_risk_count + medium_risk_count + low_risk_count %}
+      {% for label, count, level in rows %}
+      <div class="bar {{ level }}"><span>{{ label }}</span><b><i style="width:{{ (100 * count / total) if total else 0 }}%"></i></b><span>{{ count }}</span></div>
+      {% endfor %}
+    </section>
+  </div>
+  <section class="card">
+    <h2>Most common high risk domains</h2>
+    {% for domain, count in top_domains %}
+    <div class="bar"><span class="url">{{ domain }}</span><b><i style="width:{{ 100 * count / top_domains[0][1] }}%"></i></b><span>{{ count }}</span></div>
+    {% else %}<p class="muted">No high risk scans yet.</p>{% endfor %}
+  </section>
   <section class="card">
     <h2>Latest high risk URLs</h2>
     {% if high_risk_urls %}
