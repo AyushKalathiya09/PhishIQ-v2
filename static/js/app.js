@@ -7,8 +7,9 @@
   // theme
   $('#theme')?.addEventListener('click', () => {
     const next = root.dataset.theme === 'light' ? 'dark' : 'light';
-    root.dataset.theme = next;
+    const apply = () => { root.dataset.theme = next; };
     localStorage.setItem('phishiq-theme', next);
+    if (document.startViewTransition && !still) document.startViewTransition(apply); else apply();
   });
 
   // mobile menu
@@ -72,6 +73,82 @@
 
   // say why a word in the message is marked
   $$('mark[data-why]').forEach((m) => ['click', 'focus'].forEach((t) => m.addEventListener(t, () => { $('#why').textContent = m.dataset.why; })));
+
+  // messages can be closed; success ones leave by themselves
+  $$('.flash').forEach((note) => {
+    const close = Object.assign(document.createElement('button'), { type: 'button', className: 'close', textContent: '×' });
+    close.setAttribute('aria-label', 'Close message');
+    close.addEventListener('click', () => note.remove());
+    note.append(close);
+    if (note.classList.contains('success')) setTimeout(() => note.remove(), 8000);
+  });
+
+  // header shadow and back-to-top button
+  const up = $('#up');
+  const scrolled = () => {
+    $('.top')?.classList.toggle('scrolled', scrollY > 8);
+    if (up) up.hidden = scrollY < 600;
+  };
+  addEventListener('scroll', scrolled, { passive: true });
+  scrolled();
+  up?.addEventListener('click', () => scrollTo({ top: 0 }));
+
+  // checklist progress
+  const ticks = $$('.check input');
+  ticks.forEach((t) => t.addEventListener('change', () => {
+    const done = [...ticks].filter((x) => x.checked).length;
+    $('#done-count').textContent = `${done} of ${ticks.length} done`;
+    $('#done-bar').style.setProperty('--v', `${(100 * done) / ticks.length}%`);
+  }));
+
+  // home page: check a link without leaving the page
+  const tryForm = $('#try-form');
+  if (tryForm) {
+    const box = $('#try-result'), input = $('#try-url'), button = tryForm.querySelector('[type="submit"]');
+    const make = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text ?? '' });
+    const show = (data) => {
+      const level = data.risk.split(' ')[0].toLowerCase();
+      const dial = make('div', `dial ${level}`);
+      dial.innerHTML = '<svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="52"/><circle class="value" cx="60" cy="60" r="52" pathLength="100"/></svg>';
+      dial.querySelector('.value').style.strokeDasharray = `${data.score} 100`;
+      dial.append(make('b', '', data.score), make('span', '', 'out of 100'));
+      const words = make('div');
+      const list = make('ul', 'list');
+      data.reasons.forEach((r) => list.append(make('li', '', r)));
+      words.append(make('p', `badge ${level}`, data.risk), list);
+      const summary = make('div', 'summary');
+      summary.append(dial, words);
+      const parts = make('div', 'anatomy');
+      data.parts.forEach(([kind, label, text]) => {
+        const part = make('span', `part ${kind}`);
+        part.append(make('code', '', text), make('small', '', label));
+        parts.append(part);
+      });
+      box.replaceChildren(summary, parts);
+    };
+    tryForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      button.disabled = true;
+      button.textContent = 'Checking…';
+      box.hidden = false;
+      box.replaceChildren(make('div', 'loading'));
+      try {
+        const response = await fetch(tryForm.action, { method: 'POST', body: new FormData(tryForm) });
+        if (response.status === 429) throw new Error('Too many checks. Wait a minute and try again.');
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.risk) throw new Error(data.error || 'That did not work. Reload the page and try again.');
+        show(data);
+      } catch (error) {
+        box.replaceChildren(make('p', 'high', error.message));
+      }
+      button.disabled = false;
+      button.textContent = 'Check link';
+    });
+    $$('[data-example]').forEach((chip) => chip.addEventListener('click', () => {
+      input.value = chip.dataset.example;
+      tryForm.requestSubmit();
+    }));
+  }
 
   // show / hide password
   $$('[data-show]').forEach((b) => b.addEventListener('click', () => {

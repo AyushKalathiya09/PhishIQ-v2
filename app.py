@@ -27,7 +27,7 @@ import joblib
 from ml_model import predict_url, load_local_blacklist
 from email_scanner import analyze_email
 from itsdangerous import BadData, URLSafeTimedSerializer
-from features import parse_url
+from features import parse_url, url_parts
 from ml_model import set_community_lists
 from pdf_report import build_pdf
 from pdf_reader import read_pdf
@@ -200,7 +200,7 @@ def save_scan(user_id, url, risk, score):
 def show_result(url):
     risk, reasons, score = check_url(url, open_page=True)
     save_scan(current_user.id, url, risk, score)
-    return render_template('result.html', url=url, risk=risk, message=reasons, score=score,
+    return render_template('result.html', parts=url_parts(url), url=url, risk=risk, message=reasons, score=score,
                            confidence=min(score, 100), tips=TIPS[risk],
                            token=pdf_token(url, risk, score, reasons))
 
@@ -285,7 +285,7 @@ app.register_error_handler(CSRFError, error_page)
 
 # Set SITE_URL to your own domain once you have one.
 SITE_URL = os.environ.get("SITE_URL", "").rstrip("/")
-PUBLIC_PAGES = ["home", "quiz", "privacy", "contact", "register", "login"]
+PUBLIC_PAGES = ["home", "quiz", "help_page", "privacy", "contact", "register", "login"]
 
 
 def site_url():
@@ -342,6 +342,24 @@ def home():
                            safe_urls=safe_urls)
  
  
+@app.route('/try', methods=['POST'])
+@limiter.limit("8 per minute; 60 per hour")
+def try_link():
+    """The home page demo: no account, nothing saved, and the page is not opened."""
+    url = request.form.get('url', '').strip()
+    if url and '://' not in url:
+        url = 'https://' + url
+    if not is_valid_scan_url(url) or '.' not in url:
+        return {'error': 'Enter a web address, such as example.com'}, 400
+    risk, reasons, score = check_url(url)
+    return {'risk': risk, 'score': min(score, 100), 'reasons': reasons[:5], 'parts': url_parts(url)}
+
+
+@app.route('/help')
+def help_page():
+    return render_template('help.html')
+
+
 @app.route('/register', methods=['GET', 'POST'])
 @limiter.limit("5 per minute", methods=['POST'])
 def register():

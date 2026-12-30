@@ -95,6 +95,27 @@ def parse_url(url):
     return parsed, host, ext, registered
 
 
+def url_parts(url):
+    """The pieces of a link as (kind, label, text), to show which part is the real site."""
+    try:
+        parsed, _, _, registered = parse_url(url)
+    except ValueError:
+        return []
+    host = (parsed.hostname or '').rstrip('.')
+    if not host or not registered:
+        return []
+    before = host[:-len(registered)] if host.endswith(registered) else ''
+    path = (parsed.path if parsed.path != '/' else '') + (f'?{parsed.query}' if parsed.query else '')
+    scheme = url.split('://')[0].lower() + '://' if '://' in url else ''
+    user = parsed.netloc.rpartition('@')[0]
+    rows = [('start', 'Connection', scheme),
+            ('trick', 'Text before @ (ignored by the browser)', user + '@' if user else ''),
+            ('sub', 'Subdomain (anyone who owns the site can write this)', before),
+            ('site', 'The real website', registered),
+            ('path', 'Page on that website', path[:200])]
+    return [row for row in rows if row[2]]
+
+
 def is_ip(host):
     return bool(re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}', host)) or ':' in host
 

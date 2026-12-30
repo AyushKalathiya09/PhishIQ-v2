@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import csrf %}
 {% block title %}Phishing URL and email scanner{% endblock %}
 {% block description %}Check a suspicious link or email before you trust it. PhishIQ explains every warning sign in plain English.{% endblock %}
 {% block schema %}
@@ -10,6 +11,7 @@
 {% endblock %}
 {% block content %}
 <section class="hero">
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
   <canvas id="net" aria-hidden="true"></canvas>
   <div class="two">
     <div>
@@ -29,8 +31,27 @@
   </div>
 </section>
 
+<section class="card try" id="try" aria-labelledby="try-title">
+  <h2 id="try-title">Try it now, no account needed</h2>
+  <p class="muted">Type any link. It is checked by its address and is not saved.</p>
+  <form id="try-form" method="post" action="{{ url_for('try_link') }}">
+    {{ csrf() }}
+    <div class="inline-form">
+      <input name="url" id="try-url" maxlength="500" placeholder="example.com/login" aria-label="Link to check" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+      <button class="btn" type="submit">Check link</button>
+    </div>
+    <div class="chips"><span class="muted">Examples:</span>
+      <button type="button" data-example="https://github.com">A well known site</button>
+      <button type="button" data-example="http://paypa1-secure-login.xyz/verify">A look-alike</button>
+      <button type="button" data-example="http://sbi-kyc-update.pages.dev/login">A fake KYC page</button>
+    </div>
+  </form>
+  <noscript><p class="hint">This box needs JavaScript. <a href="{{ url_for('register') }}">Create an account</a> to scan without it.</p></noscript>
+  <div id="try-result" aria-live="polite" hidden></div>
+</section>
+
 <nav class="jump" aria-label="On this page">
-  <a href="#demo">Example</a><a href="#url">Link scanner</a><a href="#email">Email scanner</a>
+  <a href="#try">Try it</a><a href="#demo">Example</a><a href="#url">Link scanner</a><a href="#email">Email scanner</a>
   <a href="#learn">Spot a scam</a><a href="#results">Accuracy</a><a href="#faq">FAQ</a>
 </nav>
 
@@ -85,7 +106,7 @@
   <div class="grid">
     <article class="card reveal"><h3>Sender</h3><p>Fake display names, free mail posing as a company, and replies sent to another domain.</p></article>
     <article class="card reveal"><h3>Authentication</h3><p>Reads SPF, DKIM and DMARC results from the headers to spot forged senders.</p></article>
-    <article class="card reveal"><h3>Wording</h3><p>A trained language model and rules look for urgency, threats, prizes, payment demands and requests for OTPs or passwords.</p></article>
+    <article class="card reveal"><h3>Wording</h3><p>A trained language model and rules look for urgency, threats, prizes, payment demands and requests for OTPs or passwords. The rules also know common Hindi and Gujarati scam phrases.</p></article>
     <article class="card reveal"><h3>Links</h3><p>Checks up to 10 links and catches text that hides a different destination.</p></article>
     <article class="card reveal"><h3>Attachments</h3><p>Programs, double extensions such as invoice.pdf.exe, and risky file types.</p></article>
     <article class="card reveal"><h3>QR codes</h3><p><a href="{{ url_for('qr_scanner') }}">Upload a picture</a> to see what a code opens, or who a UPI code pays.</p></article>
@@ -103,7 +124,7 @@
     <article class="card reveal"><h3>Prizes and refunds</h3><p>If you must pay to receive money, it is a scam.</p></article>
     <article class="card reveal"><h3>Job offers</h3><p>Be wary of a registration fee or easy money for simple tasks.</p></article>
     <article class="card reveal"><h3>Delivery notices</h3><p>Track parcels on the courier's official site, not from a message link.</p></article>
-    <article class="card reveal"><h3>Already clicked?</h3><p>Change the password, call your bank, and report it at <a href="https://cybercrime.gov.in" rel="noopener">cybercrime.gov.in</a> or on 1930.</p></article>
+    <article class="card reveal"><h3>Already clicked?</h3><p>Change the password, call your bank, and report it at <a href="https://cybercrime.gov.in" rel="noopener">cybercrime.gov.in</a> or on 1930. <a href="{{ url_for('help_page') }}">Full checklist</a></p></article>
   </div>
 </section>
 
@@ -124,7 +145,7 @@
     <details class="card"><summary>Is PhishIQ free?</summary><p>Yes. You only need an account.</p></details>
     <details class="card"><summary>Are my emails stored?</summary><p>No. Scanned URLs from the link scanner are saved to your history.</p></details>
     <details class="card"><summary>Can it be wrong?</summary><p>Yes, both ways. Use the reasons it lists, and check with the sender through a route you already trust.</p></details>
-    <details class="card"><summary>Does it open the link or attachment?</summary><p>No. PhishIQ reads the address and the file name. It does not visit the page or run the file.</p></details>
+    <details class="card"><summary>Does it open the link or attachment?</summary><p>When you scan a link or QR code from your account, the server may open the page to look for a fake login form. It does not run the page's scripts. Links in emails and on this home page are not opened, and attachments are never run.</p></details>
     <details class="card"><summary>Who built it?</summary><p>Ayush Kalathiya, as a B.Tech major project using Python, Flask and scikit-learn.</p></details>
   </div>
 </section>

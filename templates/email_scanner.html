@@ -38,6 +38,7 @@
     <p class="hint" id="why" role="status"></p>
   </section>
   {% endif %}
+  {% if result.risk != "Low Risk" %}<p><a href="{{ url_for('help_page') }}">Already clicked a link or replied? Here is what to do.</a></p>{% endif %}
   <div class="actions">{{ pdf_button(token) }}</div>
   {% endif %}
   <section class="card"><h2>How to download an email</h2><ul class="list">

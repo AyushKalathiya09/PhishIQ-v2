@@ -48,6 +48,37 @@ LANGUAGE_RULES = [
      r"\bdear (customer|user|sir|madam|account holder|valued \w+|member)\b"),
 ]
 
+# The same signs in Hindi, Gujarati and Hinglish (Hindi typed in English letters).
+INDIAN_PHRASES = {
+    "Creates urgency or a deadline":
+        r"तुरंत|आज ही|24 घंटे|તાત્કાલિક|તરત જ|આજે જ|24 કલાક|\b(turant|aaj hi|24 ghante)\b",
+    "Threatens to block, suspend or penalise you":
+        r"(खाता|अकाउंट|कार्ड|केवाईसी|सिम)[^.।\n]{0,60}(बंद|ब्लॉक)|(ખાતું|એકાઉન્ટ|કાર્ડ|કેવાયસી|સિમ)[^.\n]{0,60}(બંધ|બ્લોક)"
+        r"|\b(khata|account|card|kyc|sim)\b[^.\n]{0,60}\b(band|block) ho",
+    "Asks for a password, OTP, PIN or card details":
+        r"(ओटीपी|OTP|पासवर्ड|पिन)[^.।\n]{0,30}(भेजें|भेजो|बताएं|बताओ|शेयर करें|दर्ज करें)"
+        r"|(ઓટીપી|OTP|પાસવર્ડ|પિન)[^.\n]{0,30}(મોકલો|જણાવો|શેર કરો|દાખલ કરો)"
+        r"|\b(otp|password|pin)\b[^.\n]{0,30}\b(bhejo|bhejiye|bhejein|batao|bataye|batayein|share karo|share karein)\b",
+    "Promises a prize, lottery, refund or easy money":
+        r"लॉटरी|इनाम जीत|आपने जीता|લોટરી|ઇનામ જીત|તમે જીત્યા|\b(inaam|jeeta hai)\b",
+    "Asks for payment, gift cards or cryptocurrency":
+        r"(फीस|शुल्क)[^.।\n]{0,20}(भरें|जमा करें)|(ફી|ચાર્જ)[^.\n]{0,20}(ભરો|જમા કરો)",
+}
+LANGUAGE_RULES = [(points, label, f"{pattern}|{INDIAN_PHRASES[label]}" if label in INDIAN_PHRASES else pattern)
+                  for points, label, pattern in LANGUAGE_RULES]
+
+# "Never share your OTP" is advice, not a request for it.
+WARNING_BEFORE = re.compile(r"(?<!if you )\b(do not|don'?t|never)\s+(ever\s+)?$", re.I)
+
+
+def _rule_matches(pattern, text):
+    for match in re.finditer(pattern, text, re.I):
+        advice = (match.group().lower().startswith(('share', 'send'))
+                  and WARNING_BEFORE.search(text[max(0, match.start() - 30):match.start()]))
+        if not advice:
+            yield match
+
+
 DANGEROUS_EXT = {'exe', 'scr', 'bat', 'cmd', 'js', 'vbs', 'jar', 'msi', 'apk',
                  'ps1', 'hta', 'lnk', 'iso', 'img'}
 RISKY_EXT = {'zip', 'rar', '7z', 'html', 'htm', 'svg', 'docm', 'xlsm', 'pptm'}
@@ -241,7 +272,7 @@ def _highlight(text, risky_links):
     text = re.sub(r'\n\s*\n\s*', '\n\n', text).strip()[:6000]
     spans = []
     for _, label, pattern in LANGUAGE_RULES:
-        spans += [(m.start(), m.end(), label) for m in re.finditer(pattern, text, re.I)]
+        spans += [(m.start(), m.end(), label) for m in _rule_matches(pattern, text)]
     for found in URL_RE.finditer(text):
         link = found.group().rstrip('.,;:!?')
         if (link if '://' in link else 'http://' + link) in risky_links:
@@ -300,7 +331,7 @@ def analyze_email(raw, model, extra_links=(), from_pdf=False):
     text = f"{subject}\n{body}\n{' '.join(parser.text)}"
 
     for points, label, pattern in LANGUAGE_RULES:
-        if re.search(pattern, text, re.I):
+        if next(_rule_matches(pattern, text), None):
             add(points, label)
 
     if _wording_model is not None and len(text.split()) >= 5:

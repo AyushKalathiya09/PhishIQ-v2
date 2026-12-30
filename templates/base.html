@@ -88,12 +88,14 @@
       <a href="{{ url_for('contact') }}">Contact</a>
       <a href="{{ url_for('privacy') }}">Privacy</a>
       <a href="{{ url_for('quiz') }}">Quiz</a>
+      <a href="{{ url_for('help_page') }}">Already clicked?</a>
       <a href="{{ url_for('report') }}">Report a URL</a>
       <a href="mailto:ayushkalathiya9106@gmail.com">Email us</a>
       <a href="https://github.com/AyushKalathiya09/PhishIQ" rel="noopener">GitHub</a>
     </nav>
   </div>
 </footer>
+<button id="up" class="icon-btn" type="button" aria-label="Back to top" hidden>&#8593;</button>
 <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
 </body>
 </html>

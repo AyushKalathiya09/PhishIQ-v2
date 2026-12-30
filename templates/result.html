@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, pdf_button, dial %}
+{% from "_macros.html" import badge, pdf_button, dial, anatomy %}
 {% block title %}Scan result{% endblock %}
 {% block description %}The risk level for the link you scanned and the reasons behind it.{% endblock %}
 {% block robots %}<meta name="robots" content="noindex">{% endblock %}
@@ -11,10 +11,12 @@
     <div class="summary">{{ dial(confidence, risk) }}
       <div><p>{{ badge(risk) }}</p><p class="url" style="margin:12px 0">{{ url }}</p><p class="muted">Risk score</p></div></div>
   </section>
+  {% if parts %}<section class="card"><h2>Your link, taken apart</h2><p class="hint">Look at the highlighted part. That is where the link really goes.</p>{{ anatomy(parts) }}</section>{% endif %}
   <div class="two">
     <section class="card"><h2>What we found</h2><ul class="list">{% for reason in message %}<li>{{ reason }}</li>{% endfor %}</ul></section>
     <section class="card"><h2>What to do</h2><ul class="list">{% for tip in tips %}<li>{{ tip }}</li>{% endfor %}</ul></section>
   </div>
+  {% if level != 'low' %}<p><a href="{{ url_for('help_page') }}">Already clicked it? Here is what to do.</a></p>{% endif %}
   <div class="actions"><a class="btn" href="{{ url_for('dashboard') }}">Scan another link</a>{{ pdf_button(token) }}</div>
 </div>
 {% endblock %}

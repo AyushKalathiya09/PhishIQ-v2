@@ -103,6 +103,10 @@ It checks the sender (fake display name, different reply domain, failed SPF/DKIM
 - **PDF report:** download any scan result.
 - **Awareness quiz** at `/quiz`: ten made-up messages, "phishing or safe?".
 - **Admin charts:** scans per day, risk levels and the most common high risk domains.
+- **Try it on the home page:** check a link with no account; nothing is saved.
+- **Link breakdown:** shows which part of a link is the real website.
+- **Already clicked?** checklist at `/help`.
+- **Hindi, Gujarati and Hinglish** scam phrases in the email rules.
 - **Gmail scanning:** list the inbox or spam folder and scan a message (needs the setup below).
 - **Accounts:** change password, reset link (by email or from the admin), delete your history.
 - **Privacy page** at `/privacy`.

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Clicked a scam link? Do this{% endblock %}
+{% block description %}Eight steps to take after clicking a phishing link or sharing details, including India's 1930 helpline.{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Clicked a scam link?</h1><p class="muted">Stay calm and go down the list. Tick each step as you finish. Ticks are not saved.</p></div>
+<div class="stack narrow-quiz">
+  <div class="card"><p id="done-count" role="status">0 of 8 done</p><div class="low"><div class="meter"><i id="done-bar" style="--v:0%"></i></div></div></div>
+  <label class="card check"><input type="checkbox"><span><strong>Disconnect if you installed something</strong><br><span class="muted">Turn off Wi-Fi and mobile data, then remove the app or file.</span></span></label>
+  <label class="card check"><input type="checkbox"><span><strong>Call your bank</strong><br><span class="muted">Ask them to block the card or freeze the account. Do this first if you entered bank details.</span></span></label>
+  <label class="card check"><input type="checkbox"><span><strong>Report it on 1930</strong><br><span class="muted">India's cyber fraud helpline. Calling quickly gives the best chance of stopping a payment.</span></span></label>
+  <label class="card check"><input type="checkbox"><span><strong>File a complaint online</strong><br><span class="muted">At cybercrime.gov.in. Attach screenshots, the link and transaction numbers.</span></span></label>
+  <label class="card check"><input type="checkbox"><span><strong>Change your password</strong><br><span class="muted">Use a device you trust. Change it everywhere you used the same one.</span></span></label>
+  <label class="card check"><input type="checkbox"><span><strong>Turn on two-step verification</strong><br><span class="muted">For email first, because it can reset your other accounts.</span></span></label>
+  <label class="card check"><input type="checkbox"><span><strong>Sign out other devices</strong><br><span class="muted">Check the account's security page and remove sessions you do not know.</span></span></label>
+  <label class="card check"><input type="checkbox"><span><strong>Warn the people you know</strong><br><span class="muted">Your account may be used to send them the same scam.</span></span></label>
+  <p><a class="btn" href="tel:1930">Call 1930</a> <a class="btn ghost" href="https://cybercrime.gov.in" rel="noopener">cybercrime.gov.in</a></p>
+</div>
+{% endblock %}

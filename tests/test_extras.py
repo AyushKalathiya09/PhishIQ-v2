@@ -142,3 +142,50 @@ def test_result_pages_show_dial_and_marks(client):  # noqa: F811
         "Dear customer, verify your password now <script>x</script> at http://192.168.4.4/login"}).get_data(as_text=True)
     assert 'data-why="Asks for a password' in html and 'data-why="Risky link"' in html
     assert "<script>x" not in html
+
+
+def test_try_it_works_without_login_and_saves_nothing(client):  # noqa: F811
+    assert b'id="try-form"' in client.get("/").data
+    data = client.post("/try", data={"url": "paypa1-secure-login.xyz/verify"}).get_json()
+    assert data["risk"] == "High Risk"
+    assert ["site", "The real website", "paypa1-secure-login.xyz"] in data["parts"]
+    assert client.post("/try", data={"url": "hello"}).status_code == 400
+    with web.app.app_context():
+        assert web.Scan.query.count() == 0
+
+
+def test_link_breakdown_shows_the_real_site():
+    from features import url_parts
+    parts = {kind: text for kind, _, text in url_parts("http://google.com@www.paypal.com.evil.top/a?b=1")}
+    assert parts == {"start": "http://", "trick": "google.com@", "sub": "www.paypal.com.",
+                     "site": "evil.top", "path": "/a?b=1"}
+    assert url_parts("http://[bad") == []
+
+
+def test_help_page(client):  # noqa: F811
+    assert b"1930" in client.get("/help").data
+
+
+SECRET = "Asks for a password, OTP, PIN or card details"
+
+
+def found(text):
+    from email_scanner import analyze_email
+    from test_phishiq import web as site
+    return [f["text"] for f in analyze_email(text, site.ml_model)["findings"]]
+
+
+def test_safety_advice_is_not_a_request():
+    assert SECRET not in found("Your OTP is 482913. Do not share your OTP or PIN with anyone.")
+    assert SECRET not in found("We will never ask. Never send your password to anybody.")
+    assert SECRET in found("Please share your OTP with our agent.")
+    assert SECRET in found("If you do not share your OTP your card stops.")
+
+
+def test_hindi_gujarati_and_hinglish_scams():
+    for text in ["आपका बैंक खाता आज ही बंद हो जाएगा। तुरंत अपना OTP भेजें।",
+                 "તમારું બેંક ખાતું બંધ થશે. તાત્કાલિક તમારો OTP મોકલો.",
+                 "Aapka account block ho jayega, turant apna OTP batao"]:
+        assert {SECRET, "Creates urgency or a deadline",
+                "Threatens to block, suspend or penalise you"} <= set(found(text)), text
+    assert SECRET not in found("कृपया अपना OTP किसी के साथ शेयर न करें।")
