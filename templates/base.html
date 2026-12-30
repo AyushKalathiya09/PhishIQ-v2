@@ -11,7 +11,7 @@
   <meta name="description" content="{% block description %}{% endblock %}">
   {% block robots %}{% endblock %}
   <link rel="canonical" href="{{ site_url }}{{ request.path }}">
-  <link rel="icon" href="{{ url_for('static', filename='favicon.svg', v=2) }}" type="image/svg+xml">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg', v=4) }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="PhishIQ">
@@ -29,7 +29,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <div class="wrap">
-    <a class="logo" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='favicon.svg', v=2) }}" alt="" width="28" height="28"><span>Phish<span class="accent">IQ</span></span></a>
+    <a class="logo" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='favicon.svg', v=4) }}" alt="" width="28" height="28"><span>Phish<span class="accent">IQ</span></span></a>
     <nav class="nav" id="nav" aria-label="Main">
       {% if current_user.is_authenticated %}
         <details class="group{% if request.endpoint in ['dashboard', 'email_scanner', 'qr_scanner', 'gmail_inbox'] %} current{% endif %}">
@@ -66,7 +66,7 @@
 
 <main id="main">
   <div class="wrap">
-    {% if request.endpoint and request.endpoint != 'home' %}
+    {% if request.endpoint and request.endpoint not in ['home', 'login', 'register'] %}
       <nav class="crumbs" aria-label="Breadcrumb">
         <a href="{{ url_for('home') }}">Home</a> /
         {% if request.endpoint in ['admin_messages', 'admin_reported', 'safe_sites', 'admin_users', 'admin_reset_link'] %}<a href="{{ url_for('admin') }}">Admin</a> /{% endif %}
@@ -86,7 +86,7 @@
   <div class="wrap">
     <div class="foot">
       <div>
-        <a class="logo" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='favicon.svg', v=2) }}" alt="" width="28" height="28"><span>Phish<span class="accent">IQ</span></span></a>
+        <a class="logo" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='favicon.svg', v=4) }}" alt="" width="28" height="28"><span>Phish<span class="accent">IQ</span></span></a>
         <p>Checks links, emails and QR codes for signs of phishing.</p>
       </div>
       <nav aria-label="Tools"><h2>Tools</h2>

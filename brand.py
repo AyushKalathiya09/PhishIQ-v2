@@ -4,24 +4,30 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-BLUE, INK, WHITE = '#2457e6', '#0f1420', '#ffffff'
+BLUE, INK, WHITE, NAVY = '#2457e6', '#0f1420', '#ffffff', '#101a3a'
 
 def bezier(p0, p1, p2, p3, n=40):
     return [tuple((1-t)**3*p0[i] + 3*(1-t)**2*t*p1[i] + 3*(1-t)*t*t*p2[i] + t**3*p3[i] for i in (0, 1))
             for t in (k / n for k in range(n + 1))]
 
 def mark(size):
+    """An envelope caught by a fish hook."""
     s = size * 4 / 64
     img = Image.new('RGBA', (size * 4, size * 4), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle([0, 0, size*4 - 1, size*4 - 1], radius=15*s, fill=BLUE)
-    w = 5.5 * s
-    d.ellipse([(26-16.75)*s, (26-16.75)*s, (26+16.75)*s, (26+16.75)*s], outline=WHITE, width=round(w))
-    tail = [(33, 33), (43, 46)] + bezier((43, 46), (47, 51), (56, 50), (56, 42)) + [(56, 33), (50, 39)]
-    for (x0, y0), (x1, y1) in zip(tail, tail[1:]):
-        d.line([x0*s, y0*s, x1*s, y1*s], fill=WHITE, width=round(w))
-    for x, y in tail:
-        d.ellipse([x*s - w/2, y*s - w/2, x*s + w/2, y*s + w/2], fill=WHITE)
+    d.rounded_rectangle([0, 0, size*4 - 1, size*4 - 1], radius=15*s, fill=NAVY)
+    d.rounded_rectangle([11*s, 30*s, 53*s, 54*s], radius=4*s, fill=WHITE)
+
+    def stroke(points, width, colour):
+        w = width * s
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            d.line([x0*s, y0*s, x1*s, y1*s], fill=colour, width=round(w))
+        for x, y in points:
+            d.ellipse([x*s - w/2, y*s - w/2, x*s + w/2, y*s + w/2], fill=colour)
+
+    stroke([(14, 34), (32, 45), (50, 34)], 3, NAVY)
+    stroke([(36, 8), (36, 22)] + bezier((36, 22), (36, 32), (23, 32), (23, 22)) + [(23, 19), (28, 23)],
+           4.5, '#6d96ff')
     return img.resize((size, size), Image.LANCZOS)
 
 def font(size, bold=True):

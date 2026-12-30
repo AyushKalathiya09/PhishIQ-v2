@@ -368,6 +368,7 @@ def register():
         email    = request.form.get('email', '').strip()
         password = request.form.get('password', '')
         confirm_password = request.form.get('confirm_password', '')
+        session['typed'] = {'username': username[:150], 'email': email[:150]}
 
         # --- Input validation ---
         if not username or not email or not password:
@@ -399,10 +400,11 @@ def register():
         db.session.add(new_user)
         db.session.commit()
 
+        session['typed'] = {'username': username}
         flash("Account created successfully!", "success")
         return redirect(url_for('login'))
 
-    return render_template('register.html')
+    return render_template('register.html', typed=session.pop('typed', {}), examples=QUESTIONS[:5])
  
  
 @app.route('/login', methods=['GET', 'POST'])
@@ -424,6 +426,7 @@ def login():
             next_page = None  # ← Fix: reject external redirect targets
 
         user = User.query.filter_by(username=username).first()
+        session['typed'] = {'username': username[:150]}
 
         if not user:
             flash("User not registered. Please register first.", "danger")
@@ -433,6 +436,7 @@ def login():
             flash("Incorrect password.", "danger")
             return redirect(url_for('login', next=next_page))
 
+        session.pop('typed', None)
         login_user(user)
 
         if user.role == "admin":
@@ -442,7 +446,7 @@ def login():
         flash("Login successful!", "success")
         return redirect(next_page or url_for('dashboard'))
 
-    return render_template("login.html") 
+    return render_template('login.html', typed=session.pop('typed', {}), examples=QUESTIONS[:5])
 
 
  

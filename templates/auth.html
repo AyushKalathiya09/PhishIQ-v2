@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block robots %}{% endblock %}
+{% block content %}
+<div class="auth">
+  <div class="auth-form">
+    <nav class="switch" aria-label="Log in or sign up">
+      <a href="{{ url_for('login') }}"{% if request.endpoint == 'login' %} aria-current="page"{% endif %}>Log in</a>
+      <a href="{{ url_for('register') }}"{% if request.endpoint == 'register' %} aria-current="page"{% endif %}>Sign up</a>
+    </nav>
+    {% block form %}{% endblock %}
+  </div>
+  <aside class="game" aria-label="Practice: phishing or safe?">
+    <h2>Phishing or safe?</h2>
+    <p class="game-lead">A quick practice round while you are here.</p>
+    {% for q in examples %}
+    <article class="round" data-answer="{{ 'phishing' if q.phishing else 'safe' }}"{% if not loop.first %} hidden{% endif %}>
+      <p class="game-from">{{ q.sender }}</p>
+      <h3>{{ q.subject }}</h3>
+      <p>{{ q.body }}</p>
+      <div class="game-choices">
+        <button type="button" data-guess="phishing">Phishing</button>
+        <button type="button" data-guess="safe">Safe</button>
+      </div>
+      <div class="game-answer" role="status" hidden><strong></strong><p>{{ q.why }}</p><button type="button" class="next">Next message</button></div>
+    </article>
+    {% endfor %}
+    <p class="game-score" role="status"></p>
+  </aside>
+</div>
+{% endblock %}

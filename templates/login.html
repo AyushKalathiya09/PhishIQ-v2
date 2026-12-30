@@ -1,20 +1,20 @@
-{% extends "base.html" %}
+{% extends "auth.html" %}
 {% from "_macros.html" import csrf %}
 {% block title %}Log in{% endblock %}
 {% block description %}Log in to PhishIQ to scan links and emails and see your history.{% endblock %}
-{% block content %}
-<div class="narrow">
-  <div class="page-head"><h1>Log in</h1><p class="muted">Welcome back.</p></div>
-  <form class="card" method="post" action="{{ url_for('login') }}">
-    {{ csrf() }}
-    <input type="hidden" name="next" value="{{ request.args.get('next', '') }}">
-    <div class="field"><label for="username">Username</label><input id="username" name="username" autocomplete="username" required></div>
-    <div class="field"><label for="password">Password</label>
-      <div class="pw"><input id="password" type="password" name="password" autocomplete="current-password" required>
-      <button class="btn ghost" type="button" data-show="password">Show</button></div></div>
-    <button class="btn" type="submit">Log in</button>
-    <p class="hint"><a href="{{ url_for('forgot_password') }}">Forgot password?</a></p>
-    <p class="hint">No account? <a href="{{ url_for('register') }}">Sign up</a></p>
-  </form>
-</div>
+{% block form %}
+<h1>Welcome back</h1>
+<p class="muted">Log in to scan emails, QR codes and see your history.</p>
+<form method="post" action="{{ url_for('login') }}" data-busy="Logging in…">
+  {{ csrf() }}
+  <input type="hidden" name="next" value="{{ request.args.get('next', '') }}">
+  <div class="field"><label for="username">Username</label>
+    <input id="username" name="username" value="{{ typed.username }}" autocomplete="username" autocapitalize="off" spellcheck="false" required{% if not typed.username %} autofocus{% endif %}></div>
+  <div class="field">
+    <div class="label-row"><label for="password">Password</label><a href="{{ url_for('forgot_password') }}">Forgot password?</a></div>
+    <div class="pw"><input id="password" type="password" name="password" autocomplete="current-password" required{% if typed.username %} autofocus{% endif %}>
+      <button type="button" data-show="password">Show</button></div>
+    <p class="caps" role="status" hidden>Caps Lock is on.</p></div>
+  <button class="btn" type="submit">Log in</button>
+</form>
 {% endblock %}

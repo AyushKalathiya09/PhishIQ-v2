@@ -189,3 +189,15 @@ def test_hindi_gujarati_and_hinglish_scams():
         assert {SECRET, "Creates urgency or a deadline",
                 "Threatens to block, suspend or penalise you"} <= set(found(text)), text
     assert SECRET not in found("कृपया अपना OTP किसी के साथ शेयर न करें।")
+
+
+def test_sign_in_pages_keep_typed_name_but_never_the_password(client):  # noqa: F811
+    page = client.post("/register", data={"username": "newperson", "email": "n@example.com",
+                       "password": "secret-one", "confirm_password": "other"},
+                       follow_redirects=True).get_data(as_text=True)
+    assert 'value="newperson"' in page and 'value="n@example.com"' in page
+    assert "secret-one" not in page and 'class="round"' in page
+    page = client.post("/login", data={"username": "admin", "password": "wrong-pass"},
+                       follow_redirects=True).get_data(as_text=True)
+    assert 'value="admin"' in page and "wrong-pass" not in page
+    assert 'value="admin"' not in client.get("/login").get_data(as_text=True)

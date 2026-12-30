@@ -1,21 +1,26 @@
-{% extends "base.html" %}
+{% extends "auth.html" %}
 {% from "_macros.html" import csrf %}
 {% block title %}Sign up{% endblock %}
 {% block description %}Create a free PhishIQ account to check suspicious links and emails.{% endblock %}
-{% block content %}
-<div class="narrow">
-  <div class="page-head"><h1>Create your account</h1><p class="muted">Free, and takes a minute.</p></div>
-  <form class="card" method="post" action="{{ url_for('register') }}">
-    {{ csrf() }}
-    <div class="field"><label for="username">Username</label><input id="username" name="username" autocomplete="username" required></div>
-    <div class="field"><label for="email">Email</label><input id="email" type="email" name="email" autocomplete="email" required></div>
-    <div class="field"><label for="password">Password</label>
-      <div class="pw"><input id="password" type="password" name="password" minlength="6" autocomplete="new-password" required>
-      <button class="btn ghost" type="button" data-show="password">Show</button></div>
-      <p class="hint">At least 6 characters.</p></div>
-    <div class="field"><label for="confirm">Confirm password</label><input id="confirm" type="password" name="confirm_password" minlength="6" autocomplete="new-password" required></div>
-    <button class="btn" type="submit">Create account</button>
-    <p class="hint">Already registered? <a href="{{ url_for('login') }}">Log in</a></p>
-  </form>
-</div>
+{% block form %}
+<h1>Create your account</h1>
+<p class="muted">Free, and takes a minute.</p>
+<form method="post" action="{{ url_for('register') }}" data-busy="Creating account…">
+  {{ csrf() }}
+  <div class="field"><label for="username">Username</label>
+    <input id="username" name="username" value="{{ typed.username }}" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="150" required autofocus></div>
+  <div class="field"><label for="email">Email</label>
+    <input id="email" type="email" name="email" value="{{ typed.email }}" autocomplete="email" maxlength="150" required>
+    <p class="check-line" data-check="email">Looks like an email address</p></div>
+  <div class="field"><label for="password">Password</label>
+    <div class="pw"><input id="password" type="password" name="password" minlength="6" autocomplete="new-password" required>
+      <button type="button" data-show="password">Show</button></div>
+    <div class="strength" data-level="0" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <p class="hint" id="strength-text" role="status">At least 6 characters. Longer is stronger.</p>
+    <p class="caps" role="status" hidden>Caps Lock is on.</p></div>
+  <div class="field"><label for="confirm">Confirm password</label>
+    <input id="confirm" type="password" name="confirm_password" minlength="6" autocomplete="new-password" required>
+    <p class="check-line" data-check="match">Passwords match</p></div>
+  <button class="btn" type="submit">Create account</button>
+</form>
 {% endblock %}

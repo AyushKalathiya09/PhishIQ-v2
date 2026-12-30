@@ -170,6 +170,60 @@
     });
   });
 
+  // sign-in pages: live checks while typing
+  const tick = (name, ok, show) => {
+    const line = $(`[data-check="${name}"]`);
+    line?.classList.toggle('ok', ok);
+    line?.classList.toggle('show', show);
+  };
+  const newPassword = $('.strength') && $('#password'), confirmBox = $('#confirm'), emailBox = $('[data-check="email"]') && $('#email');
+  emailBox?.addEventListener('input', () => tick('email', /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(emailBox.value), emailBox.value !== ''));
+  const matching = () => tick('match', confirmBox.value === $('#password').value, confirmBox.value !== '');
+  confirmBox?.addEventListener('input', matching);
+  newPassword?.addEventListener('input', () => {
+    const v = newPassword.value;
+    const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(v)).length;
+    let level = 0;
+    if (v.length >= 6) level = 1 + (v.length >= 10) + (v.length >= 14) + (kinds >= 3);
+    if (v && (level === 0 || /^(.)\1+$|password|123456|qwerty/i.test(v))) level = Math.min(level, 1);
+    level = Math.min(level, 4);
+    $('.strength').dataset.level = level;
+    $('#strength-text').textContent = !v ? 'At least 6 characters. Longer is stronger.'
+      : v.length < 6 ? `${6 - v.length} more character${v.length === 5 ? '' : 's'} needed`
+        : ['', 'Weak: make it longer', 'Fair: a few more words would help', 'Good', 'Strong'][level];
+    matching();
+  });
+  $$('input[type="password"]').forEach((input) => input.addEventListener('keyup', (e) => {
+    const warning = input.closest('.field')?.querySelector('.caps');
+    if (warning && e.getModifierState) warning.hidden = !e.getModifierState('CapsLock');
+  }));
+
+  // sign-in pages: the practice game
+  const rounds = [...$$('.round')];
+  if (rounds.length) {
+    let at = 0, right = 0, played = 0;
+    rounds.forEach((round) => {
+      const answer = round.querySelector('.game-answer');
+      round.querySelectorAll('[data-guess]').forEach((b) => b.addEventListener('click', () => {
+        const correct = b.dataset.guess === round.dataset.answer;
+        right += correct;
+        played += 1;
+        round.querySelector('.game-choices').hidden = true;
+        answer.querySelector('strong').textContent = correct ? '✓ Correct' : `✗ This one is ${round.dataset.answer}`;
+        answer.hidden = false;
+        $('.game-score').textContent = `${right} of ${played} right`;
+      }));
+      round.querySelector('.next').addEventListener('click', () => {
+        round.hidden = true;
+        round.querySelector('.game-choices').hidden = false;
+        answer.hidden = true;
+        at = (at + 1) % rounds.length;
+        if (at === 0) { right = 0; played = 0; $('.game-score').textContent = ''; }
+        rounds[at].hidden = false;
+      });
+    });
+  }
+
   // show / hide password
   $$('[data-show]').forEach((b) => b.addEventListener('click', () => {
     const input = document.getElementById(b.dataset.show);
