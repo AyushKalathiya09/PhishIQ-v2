@@ -5,7 +5,8 @@
 {% block robots %}<meta name="robots" content="noindex">{% endblock %}
 {% block content %}
 <div class="page-head"><h1>URL scanner</h1><p class="muted">Signed in as {{ current_user.username }}.</p></div>
-<div class="stack">
+<div class="split">
+ <div class="stack">
   <form class="card" method="post" action="{{ url_for('submit') }}" data-busy="Scanning…">
     {{ csrf() }}
     <label for="url">Link to check</label>
@@ -15,10 +16,6 @@
     </div>
     <p class="hint">Have a whole email? Use the <a href="{{ url_for('email_scanner') }}">email scanner</a>.</p>
   </form>
-  <div class="grid">
-    <div class="card stat"><b>{{ check_count_today }}</b><span class="muted">checked today</span></div>
-    <div class="card stat"><b>{{ total_scans }}</b><span class="muted">scans in total</span></div>
-  </div>
   <section class="card">
     <h2>Recent scans</h2>
     {% if history %}
@@ -32,5 +29,14 @@
     </table>
     {% else %}<p class="muted">No scans yet. Paste a link above to start.</p>{% endif %}
   </section>
+ </div>
+ <aside class="card side">
+  <h3>Your scans</h3>
+  <p><strong>{{ check_count_today }}</strong> <span class="muted">today</span> &middot; <strong>{{ total_scans }}</strong> <span class="muted">in total</span></p>
+  <h3>Before you paste</h3>
+  <p class="muted">Copy the link without opening it. Do not scan password reset or other one-time links.</p>
+  <h3>Already clicked?</h3>
+  <p><a href="{{ url_for('help_page') }}">Follow the checklist</a></p>
+ </aside>
 </div>
 {% endblock %}

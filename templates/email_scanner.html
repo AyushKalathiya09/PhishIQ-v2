@@ -41,11 +41,7 @@
   {% if result.risk != "Low Risk" %}<p><a href="{{ url_for('help_page') }}">Already clicked a link or replied? Here is what to do.</a></p>{% endif %}
   <div class="actions">{{ pdf_button(token) }}</div>
   {% endif %}
-  <section class="card"><h2>How to download an email</h2><ul class="list">
-    <li><strong>Gmail:</strong> open the email, click the three dots, choose <em>Download message</em>.</li>
-    <li><strong>Outlook:</strong> open the email, click the three dots, then <em>Save as</em> or <em>Download</em>.</li>
-    <li>Upload the .eml file below. It holds the sender details that a PDF leaves out.</li>
-  </ul></section>
+  <div class="split">
   <form class="card" method="post" enctype="multipart/form-data" data-busy="Analysing…" data-steps="Reading the email|Checking the sender|Reading the wording|Checking the links|Scoring">
     {{ csrf() }}
     <div class="field"><label for="email_text">Email or message text</label>
@@ -55,5 +51,11 @@
     <button class="btn" type="submit">Analyse</button>
     <p class="hint">Links inside the message may be sent to security services to be checked.</p>
   </form>
+  <aside class="card side"><h3>How to download an email</h3><ul class="list">
+    <li><strong>Gmail:</strong> open the email, click the three dots, choose <em>Download message</em>.</li>
+    <li><strong>Outlook:</strong> open the email, click the three dots, then <em>Save as</em> or <em>Download</em>.</li>
+    <li>Upload the .eml file below. It holds the sender details that a PDF leaves out.</li>
+  </ul></aside>
+  </div>
 </div>
 {% endblock %}

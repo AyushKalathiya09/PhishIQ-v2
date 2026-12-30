@@ -11,61 +11,55 @@
 {% endblock %}
 {% block content %}
 <section class="hero">
-  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
-  <canvas id="net" aria-hidden="true"></canvas>
-  <div class="two">
-    <div>
-      <h1>Catch the <span class="accent">phish</span> before it catches you</h1>
-      <p>Paste a link or a whole email. PhishIQ checks it and tells you, in plain words, what looks wrong.</p>
-      <div class="actions">
-        <a class="btn" href="{{ url_for('dashboard') }}">Scan a URL</a>
-        <a class="btn ghost" href="{{ url_for('email_scanner') }}">Scan an email</a>
-      </div>
+  <h1>Check it before you click it</h1>
+  <p>PhishIQ looks at a link, an email or a QR code and tells you in plain words what looks wrong.</p>
+  <div class="checker" id="try">
+    <div class="tabs" role="tablist" aria-label="What to check">
+      <button type="button" role="tab" id="tab-link" aria-controls="panel-link" aria-selected="true">Link</button>
+      <button type="button" role="tab" id="tab-email" aria-controls="panel-email" aria-selected="false">Email</button>
+      <button type="button" role="tab" id="tab-qr" aria-controls="panel-qr" aria-selected="false">QR code</button>
     </div>
-    <svg class="art" viewBox="0 0 400 320" role="img" aria-label="Line drawing of a shield protecting an email from a fishing hook">
-      <g class="dim" style="--d:8"><path d="M30 250 200 310 370 250 200 190Z"/><path d="M70 250 200 296 330 250"/></g>
-      <g style="--d:18"><path style="fill:var(--bg)" d="M80 90h200v130H80z"/><path d="m80 90 100 72 100-72M80 220l72-70M280 220l-72-70"/></g>
-      <g style="--d:34"><path style="fill:var(--bg)" d="M270 130l62 24v42c0 36-27 62-62 75-35-13-62-39-62-75v-42z"/><path d="m243 196 20 20 36-40"/></g>
-      <g class="dim" style="--d:48"><path d="M335 10v70c0 26-36 26-36 2"/><path d="m299 82-8 12M299 82l12 8"/></g>
-    </svg>
+    <div class="panel" id="panel-link" role="tabpanel" aria-labelledby="tab-link">
+      <form id="try-form" method="post" action="{{ url_for('try_link') }}">
+        {{ csrf() }}
+        <div class="inline-form">
+          <input name="url" id="try-url" maxlength="500" placeholder="Paste a link, such as example.com/login" aria-label="Link to check" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <button class="btn" type="submit">Check link</button>
+        </div>
+        <div class="chips"><span class="muted">Try:</span>
+          <button type="button" data-example="https://github.com">a well known site</button>
+          <button type="button" data-example="http://paypa1-secure-login.xyz/verify">a look-alike</button>
+          <button type="button" data-example="http://sbi-kyc-update.pages.dev/login">a fake KYC page</button>
+        </div>
+        <p class="hint">No account needed. Checked by its address only, and not saved.</p>
+      </form>
+      <noscript><p class="hint">This box needs JavaScript. <a href="{{ url_for('register') }}">Create an account</a> to scan without it.</p></noscript>
+    </div>
+    <div class="panel" id="panel-email" role="tabpanel" aria-labelledby="tab-email" hidden>
+      <p>Upload a downloaded <strong>.eml</strong> or PDF file, or paste the text. You get the sender, server and security checks, and the risky words marked.</p>
+      <p style="margin-top:16px"><a class="btn" href="{{ url_for('email_scanner') }}">Open email scanner</a></p>
+      <p class="hint">Needs a free account.</p>
+    </div>
+    <div class="panel" id="panel-qr" role="tabpanel" aria-labelledby="tab-qr" hidden>
+      <p>Upload a picture of a QR code to see the link inside it, or who a UPI code pays.</p>
+      <p style="margin-top:16px"><a class="btn" href="{{ url_for('qr_scanner') }}">Open QR scanner</a></p>
+      <p class="hint">Needs a free account.</p>
+    </div>
+    <div id="try-result" aria-live="polite" hidden></div>
   </div>
 </section>
 
-<section class="card try" id="try" aria-labelledby="try-title">
-  <h2 id="try-title">Try it now, no account needed</h2>
-  <p class="muted">Type any link. It is checked by its address and is not saved.</p>
-  <form id="try-form" method="post" action="{{ url_for('try_link') }}">
-    {{ csrf() }}
-    <div class="inline-form">
-      <input name="url" id="try-url" maxlength="500" placeholder="example.com/login" aria-label="Link to check" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-      <button class="btn" type="submit">Check link</button>
-    </div>
-    <div class="chips"><span class="muted">Examples:</span>
-      <button type="button" data-example="https://github.com">A well known site</button>
-      <button type="button" data-example="http://paypa1-secure-login.xyz/verify">A look-alike</button>
-      <button type="button" data-example="http://sbi-kyc-update.pages.dev/login">A fake KYC page</button>
-    </div>
-  </form>
-  <noscript><p class="hint">This box needs JavaScript. <a href="{{ url_for('register') }}">Create an account</a> to scan without it.</p></noscript>
-  <div id="try-result" aria-live="polite" hidden></div>
-</section>
-
-<nav class="jump" aria-label="On this page">
-  <a href="#try">Try it</a><a href="#demo">Example</a><a href="#url">Link scanner</a><a href="#email">Email scanner</a>
-  <a href="#learn">Spot a scam</a><a href="#results">Accuracy</a><a href="#faq">FAQ</a>
-</nav>
-
-<section class="section grid" aria-label="Scans so far">
-  <div class="card stat reveal"><b data-count>{{ total_urls }}</b><span class="muted">URLs checked</span></div>
-  <div class="card stat reveal"><b class="high" data-count>{{ blocked_urls }}</b><span class="muted">marked high risk</span></div>
-  <div class="card stat reveal"><b class="low" data-count>{{ safe_urls }}</b><span class="muted">marked low risk</span></div>
+<section class="strip" aria-label="Scans so far">
+  <div class="stat"><b data-count>{{ total_urls }}</b><span class="muted">links checked here</span></div>
+  <div class="stat"><b data-count>{{ blocked_urls }}</b><span class="muted">marked high risk</span></div>
+  <div class="stat"><b data-count>{{ safe_urls }}</b><span class="muted">marked low risk</span></div>
 </section>
 
 <section class="section" id="demo">
-  <h2>See a fraud email taken apart</h2>
-  <p class="muted">This is a made-up example. Point at or tap a warning to find it in the message.</p>
+  <div class="section-head">
+    <div><h2>A fraud email, taken apart</h2><p>A made-up example. Point at or tap a warning to find it in the message.</p></div>
   <div class="two">
-    <article class="card mail reveal" aria-label="Example fraud email">
+    <article class="card mail" aria-label="Example fraud email">
       <p><span class="muted">From:</span> <mark data-mark="sender">PayPal Security &lt;alerts@mail-check.example&gt;</mark></p>
       <p><span class="muted">Subject:</span> <mark data-mark="threat">Your account will be suspended</mark></p>
       <hr>
@@ -75,7 +69,7 @@
       <p><mark data-mark="link">www.paypal.com/login</mark></p>
       <p class="hint">Really goes to: paypa1-secure-login.example</p>
     </article>
-    <ul class="signs reveal">
+    <ul class="signs">
       <li><button type="button" data-for="sender">The name says PayPal, the address does not</button></li>
       <li><button type="button" data-for="threat">It threatens to suspend your account</button></li>
       <li><button type="button" data-for="greet">It does not use your name</button></li>
@@ -84,80 +78,90 @@
       <li><button type="button" data-for="link">The link shows one address and opens another</button></li>
     </ul>
   </div>
+  </div>
 </section>
 
 <section class="section" id="url">
-  <h2>How a link is checked</h2>
-  <p class="muted">Each link goes through these steps. A match on a known bad list ends the check at once.</p>
-  <ol class="flow">
-    <li class="reveal"><h3>Known bad lists</h3><p>A local blacklist, when installed, and the OpenPhish feed of reported phishing links.</p></li>
-    <li class="reveal"><h3>Security services</h3><p>Google Safe Browsing, URLScan.io and VirusTotal, when their keys are set up.</p></li>
-    <li class="reveal"><h3>Well known websites</h3><p>Popular official domains are recognised, to cut false alarms.</p></li>
-    <li class="reveal"><h3>Machine learning</h3><p>A model reads 20 features of the address, such as its length, symbols and keywords.</p></li>
-    <li class="reveal"><h3>Rules</h3><p>Look-alike brand names, IP addresses, free hosting pages and very new domains.</p></li>
-    <li class="reveal"><h3>Your answer</h3><p>Low, Medium or High Risk, with every reason listed.</p></li>
-  </ol>
-  <p><a class="btn" href="{{ url_for('dashboard') }}">Try the link scanner</a></p>
+  <div class="section-head">
+    <div><h2>How a link is checked</h2><p>A match on a known bad list ends the check at once.</p></div>
+    <div>
+    <ol class="rows">
+      <li class="reveal"><h3>Known bad lists</h3><p>A local blacklist, when installed, and the OpenPhish feed of reported phishing links.</p></li>
+      <li class="reveal"><h3>Security services</h3><p>Google Safe Browsing, URLScan.io and VirusTotal, when their keys are set up.</p></li>
+      <li class="reveal"><h3>Well known websites</h3><p>Popular official domains are recognised, to cut false alarms.</p></li>
+      <li class="reveal"><h3>Machine learning</h3><p>A model reads 20 features of the address, such as its length, symbols and keywords.</p></li>
+      <li class="reveal"><h3>Rules</h3><p>Look-alike brand names, IP addresses, free hosting pages and very new domains.</p></li>
+      <li class="reveal"><h3>Your answer</h3><p>Low, Medium or High Risk, with every reason listed.</p></li>
+    </ol>
+    </div>
+  </div>
 </section>
 
 <section class="section" id="email">
-  <h2>Email and message fraud detection</h2>
-  <p class="muted">Paste the text of an email, SMS or chat message, or upload a .eml or PDF file.</p>
-  <div class="grid">
-    <article class="card reveal"><h3>Sender</h3><p>Fake display names, free mail posing as a company, and replies sent to another domain.</p></article>
-    <article class="card reveal"><h3>Authentication</h3><p>Reads SPF, DKIM and DMARC results from the headers to spot forged senders.</p></article>
-    <article class="card reveal"><h3>Wording</h3><p>A trained language model and rules look for urgency, threats, prizes, payment demands and requests for OTPs or passwords. The rules also know common Hindi and Gujarati scam phrases.</p></article>
-    <article class="card reveal"><h3>Links</h3><p>Checks up to 10 links and catches text that hides a different destination.</p></article>
-    <article class="card reveal"><h3>Attachments</h3><p>Programs, double extensions such as invoice.pdf.exe, and risky file types.</p></article>
-    <article class="card reveal"><h3>QR codes</h3><p><a href="{{ url_for('qr_scanner') }}">Upload a picture</a> to see what a code opens, or who a UPI code pays.</p></article>
-    <article class="card reveal"><h3>Privacy</h3><p>The email is not saved. Its links may be sent to security services to be checked.</p></article>
+  <div class="section-head">
+    <div><h2>What the email scanner reads</h2><p>Paste an email, SMS or chat message, or upload a .eml or PDF file.</p></div>
+    <div>
+    <ul class="rows">
+      <li class="reveal"><h3>Sender</h3><p>Fake display names, free mail posing as a company, and replies sent to another domain.</p></li>
+      <li class="reveal"><h3>Authentication</h3><p>SPF, DKIM and DMARC results from the headers, to spot forged senders.</p></li>
+      <li class="reveal"><h3>Wording</h3><p>A language model and rules look for urgency, threats, prizes, payments and requests for OTPs or passwords. The rules also know common Hindi and Gujarati scam phrases.</p></li>
+      <li class="reveal"><h3>Links</h3><p>Checks up to 10 links and catches text that hides a different destination.</p></li>
+      <li class="reveal"><h3>Attachments</h3><p>Programs, double extensions such as invoice.pdf.exe, and risky file types.</p></li>
+      <li class="reveal"><h3>Privacy</h3><p>The email is not saved. Its links may be sent to security services to be checked.</p></li>
+    </ul>
+    </div>
   </div>
-  <p style="margin-top:20px"><a class="btn" href="{{ url_for('email_scanner') }}">Try the email scanner</a></p>
 </section>
 
 <section class="section" id="learn">
-  <h2>Spot a scam yourself</h2>
-  <p class="muted">Common tricks, and the safe thing to do.</p>
-  <div class="grid">
-    <article class="card reveal"><h3>Bank and KYC messages</h3><p>"Your account is blocked, update KYC." Open your bank app yourself. Never use the link.</p></article>
-    <article class="card reveal"><h3>OTP requests</h3><p>No real company needs you to tell them a one-time password. Do not share it.</p></article>
-    <article class="card reveal"><h3>Prizes and refunds</h3><p>If you must pay to receive money, it is a scam.</p></article>
-    <article class="card reveal"><h3>Job offers</h3><p>Be wary of a registration fee or easy money for simple tasks.</p></article>
-    <article class="card reveal"><h3>Delivery notices</h3><p>Track parcels on the courier's official site, not from a message link.</p></article>
-    <article class="card reveal"><h3>Already clicked?</h3><p>Change the password, call your bank, and report it at <a href="https://cybercrime.gov.in" rel="noopener">cybercrime.gov.in</a> or on 1930. <a href="{{ url_for('help_page') }}">Full checklist</a></p></article>
+  <div class="section-head">
+    <div><h2>Spot a scam yourself</h2><p>Common tricks, and the safe thing to do.</p></div>
+    <div>
+    <ul class="rows">
+      <li class="reveal"><h3>Bank and KYC</h3><p>"Your account is blocked, update KYC." Open your bank app yourself. Never use the link.</p></li>
+      <li class="reveal"><h3>OTP requests</h3><p>No real company needs you to tell them a one-time password. Do not share it.</p></li>
+      <li class="reveal"><h3>Prizes and refunds</h3><p>If you must pay to receive money, it is a scam.</p></li>
+      <li class="reveal"><h3>Job offers</h3><p>Be wary of a registration fee or easy money for simple tasks.</p></li>
+      <li class="reveal"><h3>Delivery notices</h3><p>Track parcels on the courier's official site, not from a message link.</p></li>
+      <li class="reveal"><h3>Already clicked?</h3><p>Change the password, call your bank and report it on 1930. <a href="{{ url_for('help_page') }}">Full checklist</a></p></li>
+    </ul>
+    </div>
   </div>
 </section>
 
 <section class="section" id="results">
-  <h2>How accurate is it?</h2>
-  <p class="muted">Measured on 29 December 2026 with blacklists and security services switched off. A small one-day sample, so treat it as a guide.</p>
-  <div class="grid">
-    <div class="card stat reveal"><b class="low"><span data-count>76</span>%</b><span>of 150 recent phishing links flagged</span></div>
-    <div class="card stat reveal"><b class="medium"><span data-count>1.8</span>%</b><span>false alarms on popular homepages</span></div>
-    <div class="card stat reveal"><b class="medium"><span data-count>4.3</span>%</b><span>false alarms on other safe pages</span></div>
+  <div class="section-head">
+    <div><h2>How accurate is it?</h2><p>Measured on 30 December 2026 with blacklists and security services off. A small sample, so treat it as a guide.</p></div>
+    <div>
+    <div class="strip">
+      <div class="stat"><b><span data-count>76</span>%</b><span class="muted">of 150 recent phishing links flagged</span></div>
+      <div class="stat"><b><span data-count>1.8</span>%</b><span class="muted">false alarms on popular homepages</span></div>
+      <div class="stat"><b><span data-count>4.3</span>%</b><span class="muted">false alarms on other safe pages</span></div>
+    </div>
+    <p class="hint">A Low Risk result is not proof that something is safe. The email scanner has its own limits: its language model caught about 8 in 10 bad messages from an older mail collection it was not trained on, so it will miss some, especially new kinds of scam.</p>
+    </div>
   </div>
-  <p class="hint">A Low Risk result is not proof that something is safe. The email scanner has its own limits: its language model caught about 8 in 10 bad messages from an older mail collection it was not trained on, so it will miss some, especially new kinds of scam.</p>
 </section>
 
 <section class="section" id="faq">
-  <h2>Questions</h2>
-  <div class="stack">
-    <details class="card"><summary>Is PhishIQ free?</summary><p>Yes. You only need an account.</p></details>
-    <details class="card"><summary>Are my emails stored?</summary><p>No. Scanned URLs from the link scanner are saved to your history.</p></details>
-    <details class="card"><summary>Can it be wrong?</summary><p>Yes, both ways. Use the reasons it lists, and check with the sender through a route you already trust.</p></details>
-    <details class="card"><summary>Does it open the link or attachment?</summary><p>When you scan a link or QR code from your account, the server may open the page to look for a fake login form. It does not run the page's scripts. Links in emails and on this home page are not opened, and attachments are never run.</p></details>
-    <details class="card"><summary>Who built it?</summary><p>Ayush Kalathiya, as a B.Tech major project using Python, Flask and scikit-learn.</p></details>
+  <div class="section-head">
+    <div><h2>Questions</h2><p>Short answers about what the site does.</p></div>
+    <div>
+    <div class="faq">
+    <details><summary>Is PhishIQ free?</summary><p>Yes. You only need an account.</p></details>
+    <details><summary>Are my emails stored?</summary><p>No. Scanned URLs from the link scanner are saved to your history.</p></details>
+    <details><summary>Can it be wrong?</summary><p>Yes, both ways. Use the reasons it lists, and check with the sender through a route you already trust.</p></details>
+    <details><summary>Does it open the link or attachment?</summary><p>When you scan a link or QR code from your account, the server may open the page to look for a fake login form. It does not run the page's scripts. Links in emails and on this home page are not opened, and attachments are never run.</p></details>
+    <details><summary>Who built it?</summary><p>Ayush Kalathiya, as a B.Tech major project using Python, Flask and scikit-learn.</p></details>
+    </div>
+    </div>
   </div>
 </section>
 
 <section class="section">
-  <div class="card cta reveal">
-    <h2>Not sure about a message?</h2>
-    <p class="muted">Check it before you click.</p>
-    <div class="actions">
-      <a class="btn" href="{{ url_for('register') }}">Create free account</a>
-      <a class="btn ghost" href="{{ url_for('contact') }}">Ask a question</a>
-    </div>
+  <div class="card cta">
+    <div><h2>Keep a history of your checks</h2><p class="muted">A free account adds the email and QR scanners and PDF reports.</p></div>
+    <div class="actions"><a class="btn" href="{{ url_for('register') }}">Create free account</a><a class="btn ghost" href="{{ url_for('contact') }}">Ask a question</a></div>
   </div>
 </section>
 {% endblock %}

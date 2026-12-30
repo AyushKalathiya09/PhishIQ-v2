@@ -1,17 +1,17 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script>
     document.documentElement.classList.add('js');
-    document.documentElement.dataset.theme = localStorage.getItem('phishiq-theme') || 'dark';
+    document.documentElement.dataset.theme = localStorage.getItem('phishiq-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   </script>
   <title>{% block title %}{% endblock %} | PhishIQ</title>
   <meta name="description" content="{% block description %}{% endblock %}">
   {% block robots %}{% endblock %}
   <link rel="canonical" href="{{ site_url }}{{ request.path }}">
-  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg', v=2) }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="PhishIQ">
@@ -29,7 +29,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <div class="wrap">
-    <a class="logo" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='favicon.svg') }}" alt="" width="28" height="28"><span>Phish<span class="accent">IQ</span></span></a>
+    <a class="logo" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='favicon.svg', v=2) }}" alt="" width="28" height="28"><span>Phish<span class="accent">IQ</span></span></a>
     <nav class="nav" id="nav" aria-label="Main">
       {% if current_user.is_authenticated %}
         <details class="group{% if request.endpoint in ['dashboard', 'email_scanner', 'qr_scanner', 'gmail_inbox'] %} current{% endif %}">
@@ -45,12 +45,14 @@
         {{ link('report', 'Report') }}
         {{ link('quiz', 'Quiz') }}
         {% if current_user.role == "admin" %}{{ link('admin', 'Admin') }}{% endif %}
+        <span class="end"></span>
         {{ link('account', 'Account') }}
         {{ link('logout', 'Log out') }}
       {% else %}
         {{ link('home', 'Home') }}
         {{ link('quiz', 'Quiz') }}
         {{ link('contact', 'Contact') }}
+        <span class="end"></span>
         {{ link('login', 'Log in') }}
         {{ link('register', 'Sign up') }}
       {% endif %}
@@ -82,17 +84,29 @@
 
 <footer>
   <div class="wrap">
-    <span>&copy; {{ year }} PhishIQ &middot; B.Tech major project</span>
-    <nav aria-label="Footer">
-      <a href="{{ url_for('home') }}">Home</a>
-      <a href="{{ url_for('contact') }}">Contact</a>
-      <a href="{{ url_for('privacy') }}">Privacy</a>
-      <a href="{{ url_for('quiz') }}">Quiz</a>
-      <a href="{{ url_for('help_page') }}">Already clicked?</a>
-      <a href="{{ url_for('report') }}">Report a URL</a>
-      <a href="mailto:ayushkalathiya9106@gmail.com">Email us</a>
-      <a href="https://github.com/AyushKalathiya09/PhishIQ" rel="noopener">GitHub</a>
-    </nav>
+    <div class="foot">
+      <div>
+        <a class="logo" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='favicon.svg', v=2) }}" alt="" width="28" height="28"><span>Phish<span class="accent">IQ</span></span></a>
+        <p>Checks links, emails and QR codes for signs of phishing.</p>
+      </div>
+      <nav aria-label="Tools"><h2>Tools</h2>
+        <a href="{{ url_for('dashboard') }}">URL scanner</a>
+        <a href="{{ url_for('email_scanner') }}">Email scanner</a>
+        <a href="{{ url_for('qr_scanner') }}">QR scanner</a>
+      </nav>
+      <nav aria-label="Learn"><h2>Learn</h2>
+        <a href="{{ url_for('quiz') }}">Quiz</a>
+        <a href="{{ url_for('help_page') }}">Already clicked?</a>
+        <a href="{{ url_for('report') }}">Report a URL</a>
+      </nav>
+      <nav aria-label="Project"><h2>Project</h2>
+        <a href="{{ url_for('contact') }}">Contact</a>
+        <a href="{{ url_for('privacy') }}">Privacy</a>
+        <a href="mailto:ayushkalathiya9106@gmail.com">Email us</a>
+        <a href="https://github.com/AyushKalathiya09/PhishIQ-v2" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+    <p class="legal">&copy; {{ year }} PhishIQ &middot; B.Tech major project</p>
   </div>
 </footer>
 <button id="up" class="icon-btn" type="button" aria-label="Back to top" hidden>&#8593;</button>

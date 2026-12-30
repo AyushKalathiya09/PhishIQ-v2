@@ -9,7 +9,7 @@
     const next = root.dataset.theme === 'light' ? 'dark' : 'light';
     const apply = () => { root.dataset.theme = next; };
     localStorage.setItem('phishiq-theme', next);
-    if (document.startViewTransition && !still) document.startViewTransition(apply); else apply();
+    apply();
   });
 
   // mobile menu
@@ -86,7 +86,6 @@
   // header shadow and back-to-top button
   const up = $('#up');
   const scrolled = () => {
-    $('.top')?.classList.toggle('scrolled', scrollY > 8);
     if (up) up.hidden = scrollY < 600;
   };
   addEventListener('scroll', scrolled, { passive: true });
@@ -150,6 +149,27 @@
     }));
   }
 
+  // home page tabs
+  const tabs = [...$$('[role="tab"]')];
+  const choose = (tab) => tabs.forEach((t) => {
+    const on = t === tab;
+    t.setAttribute('aria-selected', on);
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    if (t.id === 'tab-link') $('#try-result').hidden = !on || !$('#try-result').childElementCount;
+  });
+  tabs.forEach((t, i) => {
+    t.tabIndex = i ? -1 : 0;
+    t.addEventListener('click', () => choose(t));
+    t.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      const next = tabs[(i + step + tabs.length) % tabs.length];
+      choose(next);
+      next.focus();
+    });
+  });
+
   // show / hide password
   $$('[data-show]').forEach((b) => b.addEventListener('click', () => {
     const input = document.getElementById(b.dataset.show);
@@ -192,17 +212,6 @@
 
   if (still) return;
 
-  // reading progress bar, on the home page only
-  if ($('.jump')) {
-    const bar = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'progress' }));
-    const update = () => {
-      const room = root.scrollHeight - innerHeight;
-      bar.style.transform = `scaleX(${room > 0 ? scrollY / room : 0})`;
-    };
-    addEventListener('scroll', update, { passive: true });
-    update();
-  }
-
   // numbers count up when they come into view
   const counter = new IntersectionObserver((entries) => entries.forEach(({ isIntersecting, target }) => {
     if (!isIntersecting) return;
@@ -217,58 +226,4 @@
     requestAnimationFrame(step);
   }), { threshold: 0.6 });
   $$('[data-count]').forEach((el) => counter.observe(el));
-
-  // cursor spotlight on cards
-  $$('.card').forEach((c) => c.addEventListener('pointermove', (e) => {
-    const r = c.getBoundingClientRect();
-    c.style.setProperty('--mx', `${e.clientX - r.left}px`);
-    c.style.setProperty('--my', `${e.clientY - r.top}px`);
-  }));
-
-  // line illustration follows the cursor
-  const art = $('.art');
-  if (art) addEventListener('pointermove', (e) => {
-    art.style.setProperty('--px', (e.clientX / innerWidth - 0.5).toFixed(3));
-    art.style.setProperty('--py', (e.clientY / innerHeight - 0.5).toFixed(3));
-  });
-
-  // network animation behind the hero
-  const canvas = $('#net');
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  let w, h, dots, mouse = { x: -999, y: -999 };
-  const resize = () => {
-    w = canvas.width = canvas.clientWidth;
-    h = canvas.height = canvas.clientHeight;
-    dots = Array.from({ length: Math.min(70, Math.floor(w / 16)) }, () => ({
-      x: Math.random() * w, y: Math.random() * h,
-      vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.5) * 0.3,
-    }));
-  };
-  resize();
-  addEventListener('resize', resize);
-  addEventListener('pointermove', (e) => {
-    const r = canvas.getBoundingClientRect();
-    mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
-  });
-  const line = (a, b, max) => {
-    const d = Math.hypot(a.x - b.x, a.y - b.y);
-    if (d > max) return;
-    ctx.globalAlpha = (1 - d / max) * 0.35;
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-  };
-  const draw = () => {
-    ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = ctx.fillStyle = getComputedStyle(root).getPropertyValue('--brand');
-    dots.forEach((p, i) => {
-      p.x = (p.x + p.vx + w) % w;
-      p.y = (p.y + p.vy + h) % h;
-      ctx.globalAlpha = 0.5;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 1.6, 0, Math.PI * 2); ctx.fill();
-      for (let j = i + 1; j < dots.length; j++) line(p, dots[j], 110);
-      line(p, mouse, 160);
-    });
-    requestAnimationFrame(draw);
-  };
-  draw();
 })();

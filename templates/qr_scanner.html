@@ -16,9 +16,12 @@
   {% elif text %}
   <section class="card"><h2>Text inside the code</h2><p class="url">{{ text[:2000] }}</p><p class="hint">This is not a web link. Do not act on it unless you trust the source.</p></section>
   {% endif %}
+  <div class="split">
   <form class="card" method="post" enctype="multipart/form-data" data-busy="Reading…">{{ csrf() }}
-    <div class="field"><label for="image">Picture of the QR code (up to 5 MB)</label><input id="image" type="file" name="image" accept="image/*" required></div>
+    <div class="field drop"><label for="image">Picture of the QR code (up to 5 MB)</label><input id="image" type="file" name="image" accept="image/*" required></div>
     <button class="btn" type="submit">Check QR code</button>
   </form>
+  <aside class="card side"><h3>QR code safety</h3><p class="muted">Scanning a code to pay always sends money from you. You never need a PIN to receive money.</p></aside>
+  </div>
 </div>
 {% endblock %}

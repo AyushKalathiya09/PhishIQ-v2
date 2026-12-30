@@ -178,6 +178,7 @@ PhishIQ/
 ├── email_scanner.py        Email and message fraud checks
 ├── pdf_reader.py           Reads emails saved as PDF
 ├── page_check.py           Safe check for fake login forms
+├── brand.py                Draws the logo images (Windows fonts)
 ├── gmail.py                Read-only Gmail connection
 ├── quiz.py                 Questions for the awareness quiz
 ├── train_email.py          Email model training
